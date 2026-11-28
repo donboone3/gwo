@@ -123,10 +123,12 @@ export interface UpperTurntableOverlaySpec {
   lookIdx: number;
   fastAtlasUrl: string;
   atlasUrl: string;
+  atlasUrlB?: string;
   blendMode:
     | "separates_top"
     | "open_outer_over_dress"
-    | "closed_outer_over_dress";
+    | "closed_outer_over_dress"
+    | "jacket_over_pants";
   /** Normalized virtual y (0..1 of 1600p) where upper garment ends */
   spliceYVirtual: number;
   featherVirtual: number;
@@ -314,7 +316,16 @@ const SINGLE_SKU_TURNTABLE_MAP: Record<
   "prod-ae-champagne-blazer-dress": { lookIdx: 3 },
   "prod-ae-ivory-mini-bag": { lookIdx: 3 },
   "prod-ae-camel-silk-wool-coat": { lookIdx: 4 },
-  "prod-ae-acetate-beaded-tank": { lookIdx: 4 },
+  "prod-ae-acetate-beaded-tank": {
+    lookIdx: 15,
+    shift: {
+      targetHex: "#F4F1EA",
+      nativeHex: "#F2E6C9",
+      hasExplicitColorName: true,
+      sourceMask: "champagne_ivory",
+      yRange: [0.25, 0.42],
+    },
+  },
   "prod-ae-linen-cinch-cardigan": { lookIdx: 5 },
   "prod-ae-crimson-corset-mini": { lookIdx: 6 },
   "prod-ae-noir-tailored-blazer": { lookIdx: 7 },
@@ -326,7 +337,16 @@ const SINGLE_SKU_TURNTABLE_MAP: Record<
   "prod-ae-gold-sculpted-belt": { lookIdx: 9 },
   "prod-ae-blush-ruched-offshoulder": { lookIdx: 10 },
   "prod-ae-ivory-satin-bias-midi": { lookIdx: 10 },
-  "prod-ae-ivory-patent-slingbacks": { lookIdx: 10 },
+  "prod-ae-ivory-patent-slingbacks": {
+    lookIdx: 0,
+    shift: {
+      targetHex: "#EFECE6",
+      nativeHex: "#18191D",
+      hasExplicitColorName: true,
+      sourceMask: "shoe_footwear",
+      yRange: [0.84, 0.90],
+    },
+  },
   "prod-ae-noir-halter-vest": { lookIdx: 11 },
   "prod-ae-charcoal-pinstripe-trousers": { lookIdx: 11 },
   "prod-ae-silver-sculpted-belt": { lookIdx: 11 },
@@ -387,6 +407,7 @@ const SINGLE_SKU_TURNTABLE_MAP: Record<
       hasExplicitColorName: true,
       sourceMask: "champagne_ivory",
       yRange: [0.20, 0.58],
+      xRange: [0.31, 0.69],
     },
   },
   "prod-ae-ivory-pearl-corset": {
@@ -396,7 +417,8 @@ const SINGLE_SKU_TURNTABLE_MAP: Record<
       nativeHex: "#4B3531",
       hasExplicitColorName: true,
       sourceMask: "espresso_brown",
-      yRange: [0.24, 0.43],
+      yRange: [0.275, 0.43],
+      xRange: [0.37, 0.59],
     },
   },
   "prod-ae-noir-satin-corset": {
@@ -406,7 +428,8 @@ const SINGLE_SKU_TURNTABLE_MAP: Record<
       nativeHex: "#4B3531",
       hasExplicitColorName: true,
       sourceMask: "espresso_brown",
-      yRange: [0.24, 0.43],
+      yRange: [0.275, 0.43],
+      xRange: [0.37, 0.59],
     },
   },
   "prod-ae-emerald-silk-cami": {
@@ -416,7 +439,7 @@ const SINGLE_SKU_TURNTABLE_MAP: Record<
       nativeHex: "#F2E6C9",
       hasExplicitColorName: true,
       sourceMask: "champagne_ivory",
-      yRange: [0.23, 0.42],
+      yRange: [0.25, 0.42],
     },
   },
   "prod-ae-camel-tailored-vest": {
@@ -426,7 +449,8 @@ const SINGLE_SKU_TURNTABLE_MAP: Record<
       nativeHex: "#17181C",
       hasExplicitColorName: true,
       sourceMask: "noir_dark",
-      yRange: [0.22, 0.43],
+      yRange: [0.275, 0.425],
+      xRange: [0.35, 0.59],
     },
   },
   "prod-ae-obsidian-wide-trousers": {
@@ -436,7 +460,7 @@ const SINGLE_SKU_TURNTABLE_MAP: Record<
       nativeHex: "#D9CEBE",
       hasExplicitColorName: true,
       sourceMask: "champagne_ivory",
-      yRange: [0.40, 0.85],
+      yRange: [0.41, 0.86],
     },
   },
   "prod-ae-olive-pleated-trousers": {
@@ -446,7 +470,7 @@ const SINGLE_SKU_TURNTABLE_MAP: Record<
       nativeHex: "#D9CEBE",
       hasExplicitColorName: true,
       sourceMask: "champagne_ivory",
-      yRange: [0.40, 0.85],
+      yRange: [0.41, 0.86],
     },
   },
   "prod-ae-burgundy-pleated-mini": {
@@ -466,7 +490,8 @@ const SINGLE_SKU_TURNTABLE_MAP: Record<
       nativeHex: "#F0EDE6",
       hasExplicitColorName: true,
       sourceMask: "champagne_ivory",
-      yRange: [0.41, 0.79],
+      yRange: [0.41, 0.80],
+      xRange: [0.33, 0.66],
     },
   },
   "prod-ae-emerald-tweed-blazer": {
@@ -476,7 +501,7 @@ const SINGLE_SKU_TURNTABLE_MAP: Record<
       nativeHex: "#EFECE6",
       hasExplicitColorName: true,
       sourceMask: "champagne_ivory",
-      yRange: [0.20, 0.44],
+      yRange: [0.21, 0.53],
     },
   },
   "prod-ae-espresso-tailored-blazer": {
@@ -486,7 +511,7 @@ const SINGLE_SKU_TURNTABLE_MAP: Record<
       nativeHex: "#18191D",
       hasExplicitColorName: true,
       sourceMask: "noir_dark",
-      yRange: [0.20, 0.51],
+      yRange: [0.26, 0.56],
     },
   },
   "prod-ae-charcoal-wool-coat": {
@@ -536,14 +561,14 @@ interface DonorTurntableAnatomy {
 const DONOR_ANATOMY_BY_LOOK: Record<number, DonorTurntableAnatomy> = {
   0: {
     lookIdx: 0,
-    top: { mask: "espresso_brown", nativeHex: "#4B3531", yRange: [0.24, 0.43] },
-    bottom: { mask: "champagne_ivory", nativeHex: "#D9CEBE", yRange: [0.40, 0.85] },
+    top: { mask: "espresso_brown", nativeHex: "#4B3531", yRange: [0.275, 0.43], xRange: [0.37, 0.59] },
+    bottom: { mask: "champagne_ivory", nativeHex: "#D9CEBE", yRange: [0.41, 0.86] },
     bag: { mask: "merlot_bag", nativeHex: "#6E1423", yRange: [0.22, 0.46] },
     shoes: { mask: "shoe_footwear", nativeHex: "#18191D", yRange: [0.84, 0.90] },
   },
   1: {
     lookIdx: 1,
-    outerwear: { mask: "champagne_ivory", nativeHex: "#EFECE6", yRange: [0.20, 0.44] },
+    outerwear: { mask: "champagne_ivory", nativeHex: "#EFECE6", yRange: [0.21, 0.53] },
     bottom: { mask: "noir_dark", nativeHex: "#1D1E22", yRange: [0.42, 0.57] },
     bag: { mask: "camel_tan", nativeHex: "#B58969", yRange: [0.48, 0.72] },
     shoes: { mask: "shoe_footwear", nativeHex: "#1B1C20", yRange: [0.68, 0.90] },
@@ -556,7 +581,7 @@ const DONOR_ANATOMY_BY_LOOK: Record<number, DonorTurntableAnatomy> = {
   },
   3: {
     lookIdx: 3,
-    dress: { mask: "champagne_ivory", nativeHex: "#E6CFC5", yRange: [0.20, 0.58] },
+    dress: { mask: "champagne_ivory", nativeHex: "#E6CFC5", yRange: [0.20, 0.58], xRange: [0.31, 0.69] },
     bag: { mask: "champagne_ivory", nativeHex: "#F2EFE9", yRange: [0.48, 0.67] },
     shoes: { mask: "shoe_footwear", nativeHex: "#D4BD9E", yRange: [0.81, 0.90] },
   },
@@ -583,7 +608,7 @@ const DONOR_ANATOMY_BY_LOOK: Record<number, DonorTurntableAnatomy> = {
   },
   7: {
     lookIdx: 7,
-    outerwear: { mask: "noir_dark", nativeHex: "#18191D", yRange: [0.20, 0.51] },
+    outerwear: { mask: "noir_dark", nativeHex: "#18191D", yRange: [0.26, 0.56] },
     top: { mask: "champagne_ivory", nativeHex: "#F1EEE8", yRange: [0.23, 0.41], xRange: [0.43, 0.57] },
     bottom: { mask: "indigo_denim", nativeHex: "#4F6B8E", yRange: [0.43, 0.85] },
     bag: { mask: "merlot_bag", nativeHex: "#6E1423", yRange: [0.24, 0.48] },
@@ -607,13 +632,13 @@ const DONOR_ANATOMY_BY_LOOK: Record<number, DonorTurntableAnatomy> = {
   10: {
     lookIdx: 10,
     top: { mask: "blush_rose", nativeHex: "#D8ACB4", yRange: [0.25, 0.43] },
-    bottom: { mask: "champagne_ivory", nativeHex: "#EFEBE2", yRange: [0.41, 0.79] },
+    bottom: { mask: "champagne_ivory", nativeHex: "#EFEBE2", yRange: [0.41, 0.80], xRange: [0.33, 0.66] },
     bag: { mask: "champagne_ivory", nativeHex: "#F2EFE9", yRange: [0.49, 0.68] },
     shoes: { mask: "shoe_footwear", nativeHex: "#D4BD9E", yRange: [0.81, 0.90] },
   },
   11: {
     lookIdx: 11,
-    top: { mask: "noir_dark", nativeHex: "#17181C", yRange: [0.22, 0.43] },
+    top: { mask: "noir_dark", nativeHex: "#17181C", yRange: [0.275, 0.425], xRange: [0.35, 0.59] },
     bottom: { mask: "charcoal_dark", nativeHex: "#383B42", yRange: [0.42, 0.85] },
     bag: { mask: "noir_dark", nativeHex: "#18181B", yRange: [0.26, 0.45] },
     shoes: { mask: "shoe_footwear", nativeHex: "#18191D", yRange: [0.84, 0.90] },
@@ -641,7 +666,7 @@ const DONOR_ANATOMY_BY_LOOK: Record<number, DonorTurntableAnatomy> = {
   },
   15: {
     lookIdx: 15,
-    top: { mask: "champagne_ivory", nativeHex: "#F2E6C9", yRange: [0.23, 0.42] },
+    top: { mask: "champagne_ivory", nativeHex: "#F2E6C9", yRange: [0.25, 0.42] },
     bottom: { mask: "espresso_brown", nativeHex: "#44312C", yRange: [0.41, 0.58] },
     bag: { mask: "merlot_bag", nativeHex: "#6E1423", yRange: [0.22, 0.45] },
     shoes: { mask: "shoe_footwear", nativeHex: "#5C1622", yRange: [0.81, 0.90] },
@@ -1034,7 +1059,11 @@ export function resolveTurntableSpecForOutfit(
         ...urls,
         colorwayShift: mapped.shift,
         colorwayShifts: mapped.shift ? [mapped.shift] : undefined,
-        isCustomMix: Boolean(mapped.shift) || undefined,
+        isCustomMix:
+          Boolean(mapped.shift) ||
+          single.id === "prod-ae-gold-sculpted-belt" ||
+          single.id === "prod-ae-silver-sculpted-belt" ||
+          undefined,
         hasBagEquipped: classifyWearableSlotAndAnchors(single).slot === "bag",
         skinToneTargetHex,
         products: effectiveProducts,
@@ -1197,8 +1226,10 @@ export function resolveTurntableSpecForOutfit(
     };
   }
 
-  // Separates (`top` + `bottom`, with optional `outerwear`) — Single-Body Coherent 360° Donor + Multi-Zone GPU Shifts!
+  // Separates (`top` + `bottom`, with optional `outerwear`) — Coherent 72-Frame 360° GPU Turntable!
   let baseLookIdx: number;
+  let upperOverlay: UpperTurntableOverlaySpec | undefined;
+
   if (outer) {
     const outerSpec = resolveDonorSpecForOuterwear(outer);
     const bt = bot ? `${bot.title} ${bot.silhouette}`.toLowerCase() : "";
@@ -1213,6 +1244,30 @@ export function resolveTurntableSpecForOutfit(
       baseLookIdx = 8;
     } else if (outerSpec.lookIdx === 13) {
       baseLookIdx = 13;
+    } else if (
+      outerSpec.lookIdx === 1 ||
+      outerSpec.lookIdx === 5 ||
+      outerSpec.lookIdx === 14
+    ) {
+      // Cropped ivory/emerald bouclé blazer, linen cardigan, or cream fur bolero paired with full-length pants / midi skirt:
+      // Layer real 72-frame full-sleeve Look 1 / Look 5 upper overlay cleanly over the exact pants / midi skirt base!
+      const rawBotLook = resolveDonorLookForBottom(bot, shoes);
+      baseLookIdx = rawBotLook === 1 || rawBotLook === 5 ? 0 : rawBotLook;
+      const upLookIdx = outerSpec.lookIdx === 14 ? 1 : outerSpec.lookIdx;
+      const upUrls = turntableUrlsForIndex(upLookIdx);
+      const upShifts: ColorwayShiftSpec[] = [];
+      const uShift = buildSlotShiftForLook(outer, upLookIdx, "outerwear");
+      if (uShift) upShifts.push(uShift);
+      upperOverlay = {
+        lookIdx: upLookIdx,
+        fastAtlasUrl: upUrls.fastAtlasUrl,
+        atlasUrl: upUrls.atlasUrl,
+        atlasUrlB: upUrls.atlasUrlB,
+        blendMode: "jacket_over_pants",
+        spliceYVirtual: upLookIdx === 5 ? 0.455 : 0.422,
+        featherVirtual: 0.016,
+        colorwayShifts: upShifts.length > 0 ? upShifts : undefined,
+      };
     } else {
       baseLookIdx = 7;
     }
@@ -1225,7 +1280,7 @@ export function resolveTurntableSpecForOutfit(
   const baseUrls = turntableUrlsForIndex(baseLookIdx);
   const baseShifts: ColorwayShiftSpec[] = [];
 
-  if (outer) {
+  if (outer && !upperOverlay) {
     const oShift = buildSlotShiftForLook(outer, baseLookIdx, "outerwear");
     if (oShift) baseShifts.push(oShift);
     const outerSpec = resolveDonorSpecForOuterwear(outer);
@@ -1233,7 +1288,7 @@ export function resolveTurntableSpecForOutfit(
       const tShift = buildSlotShiftForLook(top, baseLookIdx, "top");
       if (tShift) baseShifts.push(tShift);
     }
-  } else if (top) {
+  } else if (!outer && top) {
     const tShift = buildSlotShiftForLook(top, baseLookIdx, "top");
     if (tShift) baseShifts.push(tShift);
   }
@@ -1252,6 +1307,7 @@ export function resolveTurntableSpecForOutfit(
     ...baseUrls,
     colorwayShift: baseShifts[0],
     colorwayShifts: baseShifts.length > 0 ? baseShifts : undefined,
+    upperOverlay,
     isCustomMix: true,
     hasBagEquipped: hasUserBag,
     skinToneTargetHex,

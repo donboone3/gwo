@@ -915,19 +915,17 @@ export function Interactive3DAvatarStage({
 
     if (effectiveEquippedProducts.length > 0 || turntableSpec.lookIdx === "base") {
       paintModularAngle("front");
-      if (!studioFrontReadyRef.current && turntableSpec.isCustomMix) {
+      if (!studioFrontReadyRef.current && !bundleRef.current) {
         setFramesReady(false);
       }
-      const sideTimer = setTimeout(() => {
+      const backTimer = setTimeout(() => {
         if (!cancelled) {
-          paintModularAngle("sideR");
           paintModularAngle("back");
-          paintModularAngle("sideL");
         }
-      }, 60);
+      }, 90);
       return () => {
         cancelled = true;
-        clearTimeout(sideTimer);
+        clearTimeout(backTimer);
       };
     }
 
@@ -963,6 +961,7 @@ export function Interactive3DAvatarStage({
       mp4Url: "",
       fastAtlasUrl: up.fastAtlasUrl,
       atlasUrl: up.atlasUrl,
+      atlasUrlB: up.atlasUrlB,
       posterUrl: "",
       products: [],
     };
@@ -1011,16 +1010,8 @@ export function Interactive3DAvatarStage({
     };
   }, [seamlessStage, turntableSpec.upperOverlay]);
 
-  // Parallel Zero-Main-Thread-CPU Loader: Fast Tier (32f) + Full QHD (72f, 4080x4092)!
+  // Parallel Zero-Main-Thread-CPU Loader: Fast Tier (36f) + Full QHD (72f, 4080x4092 × 2 sheets) for ALL 54 products & Closet mixes!
   useEffect(() => {
-    // Custom multi-slot Closet mixes use our instant 4-Angle 4K Modular Studio Cylindrical Engine (0KB video download, 100% exact selected clothes!)
-    if (mode === "avatar" && turntableSpec.isCustomMix) {
-      setIsLoadingFrames(false);
-      paintVersionRef.current++;
-      kickRenderRef.current?.();
-      return;
-    }
-
     let cancelled = false;
 
     const markTurntableReady = () => {
@@ -1171,6 +1162,7 @@ export function Interactive3DAvatarStage({
     let glTexA: WebGLTexture | null = null;
     let glTexB: WebGLTexture | null = null;
     let glTexUpper: WebGLTexture | null = null;
+    let glTexUpperB: WebGLTexture | null = null;
     let glTexStudioFront: WebGLTexture | null = null;
     let glTexStudioSideR: WebGLTexture | null = null;
     let glTexStudioBack: WebGLTexture | null = null;
@@ -1319,21 +1311,23 @@ export function Interactive3DAvatarStage({
                * clamp((0.90 - lum) / 0.10, 0.0, 1.0);
            }
            if (maskId == 4) {
-             float skinWarmth = max(0.0, r - b);
-             return clamp((lum - 0.36) / 0.10, 0.0, 1.0)
-               * clamp((0.945 - lum) / 0.05, 0.0, 1.0)
-               * clamp((0.145 - skinWarmth) / 0.055, 0.0, 1.0);
+             float isWarmSkin = clamp((r - g - 0.088) / 0.040, 0.0, 1.0)
+               * clamp((r - b - 0.172) / 0.045, 0.0, 1.0)
+               * clamp((0.72 - lum) / 0.10, 0.0, 1.0);
+             return clamp((lum - 0.36) / 0.09, 0.0, 1.0) * (1.0 - isWarmSkin);
            }
            if (maskId == 5) {
-             if (r > 0.42 && (r - b) > 0.155) return 0.0;
-             return clamp((lum - 0.09) / 0.06, 0.0, 1.0)
-               * clamp((0.41 - lum) / 0.08, 0.0, 1.0)
-               * clamp((r - b - 0.018) / 0.05, 0.0, 1.0)
-               * clamp((0.135 - (r - g)) / 0.05, 0.0, 1.0);
+             float isSkin5 = clamp((r - g - 0.075) / 0.038, 0.0, 1.0)
+               * clamp((r - b - 0.145) / 0.042, 0.0, 1.0)
+               * clamp((lum - 0.30) / 0.08, 0.0, 1.0);
+             float isMerlot5 = clamp((r - g - 0.125) / 0.04, 0.0, 1.0);
+             return clamp((lum - 0.13) / 0.05, 0.0, 1.0)
+               * clamp((0.44 - lum) / 0.07, 0.0, 1.0)
+               * (1.0 - max(isSkin5, isMerlot5));
            }
            if (maskId == 6) {
-             return clamp((0.27 - lum) / 0.08, 0.0, 1.0)
-               * clamp((0.085 - chroma) / 0.05, 0.0, 1.0);
+             return clamp((0.28 - lum) / 0.08, 0.0, 1.0)
+               * clamp((0.095 - chroma) / 0.05, 0.0, 1.0);
            }
            if (maskId == 7) {
              return clamp((lum - 0.10) / 0.06, 0.0, 1.0)
@@ -1394,9 +1388,11 @@ export function Interactive3DAvatarStage({
                int mId = int(uShiftMeta[i].x + 0.5);
                float w = evalMaskWeight(mId, sRgb, lum, chr);
                if (w > 0.008) {
+                 float tLum = 0.299 * uShiftTarget[i].r + 0.587 * uShiftTarget[i].g + 0.114 * uShiftTarget[i].b;
+                 bool darkToLight = tLum > uShiftMeta[i].y + 0.30;
                  float foldRatio = clamp(lum / max(uShiftMeta[i].y, 0.08), 0.32, 1.68);
-                 float shaped = max(0.18, 1.0 + (foldRatio - 1.0) * 0.86);
-                 float spec = foldRatio > 1.06 ? (foldRatio - 1.06) * uShiftMeta[i].z : 0.0;
+                 float shaped = max(darkToLight ? 0.52 : 0.18, 1.0 + (foldRatio - 1.0) * (darkToLight ? 0.42 : 0.86));
+                 float spec = foldRatio > 1.06 ? (foldRatio - 1.06) * (darkToLight ? 0.06 : uShiftMeta[i].z) : 0.0;
                  vec3 nextRgb = clamp(uShiftTarget[i] * shaped + vec3(spec), 0.0, 1.0);
                  sRgb = mix(sRgb, nextRgb, w);
                }
@@ -1418,9 +1414,11 @@ export function Interactive3DAvatarStage({
                int mId = int(uUpperShiftMeta[i].x + 0.5);
                float w = evalMaskWeight(mId, sRgb, lum, chr);
                if (w > 0.008) {
+                 float tLum = 0.299 * uUpperShiftTarget[i].r + 0.587 * uUpperShiftTarget[i].g + 0.114 * uUpperShiftTarget[i].b;
+                 bool darkToLight = tLum > uUpperShiftMeta[i].y + 0.30;
                  float foldRatio = clamp(lum / max(uUpperShiftMeta[i].y, 0.08), 0.32, 1.68);
-                 float shaped = max(0.18, 1.0 + (foldRatio - 1.0) * 0.86);
-                 float spec = foldRatio > 1.06 ? (foldRatio - 1.06) * uUpperShiftMeta[i].z : 0.0;
+                 float shaped = max(darkToLight ? 0.52 : 0.18, 1.0 + (foldRatio - 1.0) * (darkToLight ? 0.42 : 0.86));
+                 float spec = foldRatio > 1.06 ? (foldRatio - 1.06) * (darkToLight ? 0.06 : uUpperShiftMeta[i].z) : 0.0;
                  vec3 nextRgb = clamp(uUpperShiftTarget[i] * shaped + vec3(spec), 0.0, 1.0);
                  sRgb = mix(sRgb, nextRgb, w);
                }
@@ -1502,15 +1500,39 @@ export function Interactive3DAvatarStage({
              if (uHasUpper > 0.5) {
                vec2 uvUp = uUpperUvRect.xy + sLoc * uUpperUvRect.zw;
                vec4 cUp = texture2D(uTexUpper, uvUp);
-               vec3 uRgb = cUp.a > 0.008 ? clamp(cUp.rgb / max(cUp.a, 0.004), 0.0, 1.0) : vec3(1.0);
-               uRgb = applyUpperShifts(uRgb, sLoc);
+               vec3 rawURgb = cUp.a > 0.008 ? clamp(cUp.rgb / max(cUp.a, 0.004), 0.0, 1.0) : vec3(1.0);
+               float rawLumU = 0.299 * rawURgb.r + 0.587 * rawURgb.g + 0.114 * rawURgb.b;
+               vec3 uRgb = applyUpperShifts(rawURgb, sLoc);
 
                float spY = uUpperSplice.x;
                float spF = uUpperSplice.y;
                float modeId = uUpperSplice.z;
                float frontFac = uUpperSplice.w;
 
-               if (modeId < 1.5) {
+               if (modeId > 3.5) {
+                 // Mode 4: Full-Sleeve Blazer / Cardigan (Look 1 or Look 5) over Full-Length Trousers / Midi Skirt!
+                 // Preserves 100% of long sleeves down to the cuffs (sLoc.y <= 0.49) while revealing high-waist trousers underneath!
+                 float topSolid = 1.0 - smoothstep(spY - spF, spY + spF, sLoc.y);
+                 float isWarmCamelTote = clamp((rawURgb.r - rawURgb.b - 0.175) / 0.045, 0.0, 1.0)
+                   * smoothstep(0.42, 0.455, sLoc.y);
+                 float isSleeveFabric = clamp((rawLumU - 0.46) / 0.10, 0.0, 1.0)
+                   * (1.0 - isWarmCamelTote)
+                   * (1.0 - smoothstep(0.472, 0.494, sLoc.y))
+                   * cUp.a;
+                 // Suppress any stray outer bare-arm edge or dark corset-tie loop on Base (sLoc.y in [spY..0.495])!
+                 float lumBase = 0.299 * bRgb.r + 0.587 * bRgb.g + 0.114 * bRgb.b;
+                 float outerBaseSkin = smoothstep(0.145, 0.175, abs(sLoc.x - 0.48))
+                   * clamp((bRgb.r - bRgb.b - 0.13) / 0.05, 0.0, 1.0)
+                   * (1.0 - smoothstep(0.462, 0.482, sLoc.y));
+                 float darkWaistTie = smoothstep(0.085, 0.125, abs(sLoc.x - 0.48))
+                   * (1.0 - smoothstep(0.20, 0.34, lumBase))
+                   * (1.0 - smoothstep(0.475, 0.498, sLoc.y));
+                 bA *= (1.0 - max(outerBaseSkin, darkWaistTie));
+                 float upW = max(topSolid, isSleeveFabric);
+                 bRgb = mix(bRgb, uRgb, clamp(upW, 0.0, 1.0));
+                 bA = mix(bA, cUp.a, topSolid) + (1.0 - topSolid) * max(0.0, isSleeveFabric - bA);
+                 bA = clamp(bA, 0.0, 1.0);
+               } else if (modeId < 1.5) {
                  // Mode 1: Separates Top / Jacket above Bottom (clean horizontal waist splice)
                  float upZone = 1.0 - smoothstep(spY - spF, spY + spF, sLoc.y);
                  float outA = mix(bA, cUp.a, upZone);
@@ -2197,11 +2219,15 @@ export function Interactive3DAvatarStage({
           }
         }
 
-        // Optional Upper Turntable Sheet upload (for Multi-Slot Closet Splicing!)
+        // Optional Upper Turntable Sheet upload (for Multi-Slot Closet Splicing across ALL 72 frames!)
         if (!activeUpperBundle) {
           if (glTexUpper) {
             gl.deleteTexture(glTexUpper);
             glTexUpper = null;
+          }
+          if (glTexUpperB) {
+            gl.deleteTexture(glTexUpperB);
+            glTexUpperB = null;
           }
           uploadedUpperBundleRef = null;
         } else if (
@@ -2218,10 +2244,20 @@ export function Interactive3DAvatarStage({
           } else {
             try {
               if (glTexUpper) gl.deleteTexture(glTexUpper);
+              if (glTexUpperB) {
+                gl.deleteTexture(glTexUpperB);
+                glTexUpperB = null;
+              }
               glTexUpper = uploadGpuTexture(
                 activeUpperBundle.atlasBitmap,
                 activeUpperBundle.isPremultiplied
               );
+              if (activeUpperBundle.atlasBitmapB) {
+                glTexUpperB = uploadGpuTexture(
+                  activeUpperBundle.atlasBitmapB,
+                  activeUpperBundle.isPremultiplied
+                );
+              }
               uploadedUpperBundleRef = activeUpperBundle;
               lastFrameIdx = -2;
             } catch {
@@ -2232,46 +2268,34 @@ export function Interactive3DAvatarStage({
       }
 
       // Compute 4K Studio Master state (STRICTLY BINARY 0.0 or 1.0 — NEVER partial blend two poses!)
+      // All 54 products & Closet mixes spin smoothly on the 72-frame 3D GPU turntable across all rotation angles,
+      // and snap cleanly to razor-sharp 1:1 Studio Master (`studioFrontTex` / `studioBackTex`) when settled at 0° or 180°!
       const distFront = Math.min(exactDeg, 360 - exactDeg);
       const distBack = Math.abs(exactDeg - 180);
       let studioMix = 0.0;
       const studioNextMix = 0.0;
-      let studioCylScale = 1.0;
+      const studioCylScale = 1.0;
       let primaryStudioTex: WebGLTexture | null = glTexStudioFront;
       const nextStudioTex: WebGLTexture | null = null;
-      const isCustom4K = Boolean(
-        mode === "avatar" && turntableSpecRef.current.isCustomMix && glTexStudioFront
-      );
-      const studioTexStepX = isCustom4K ? 1.0 / 900.0 : 1.0 / 1350.0;
+      const studioTexStepX = turntableSpecRef.current.isCustomMix
+        ? 1.0 / 900.0
+        : 1.0 / 1350.0;
 
-      if (isCustom4K) {
-        studioMix = 1.0;
-        const viewTex = (q: number): WebGLTexture | null => {
-          const m = ((q % 4) + 4) % 4;
-          if (m === 0) return glTexStudioFront;
-          if (m === 1) return glTexStudioSideR || glTexStudioFront;
-          if (m === 2) return glTexStudioBack || glTexStudioFront;
-          return glTexStudioSideL || glTexStudioSideR || glTexStudioFront;
-        };
-        const qIdx = Math.floor(((exactDeg + 45) % 360) / 90);
-        const qCenter = qIdx * 90;
-        let offsetDeg = exactDeg - qCenter;
-        if (offsetDeg > 180) offsetDeg -= 360;
-        if (offsetDeg < -180) offsetDeg += 360;
-
-        primaryStudioTex = viewTex(qIdx);
-        // Subtle 3D cylindrical foreshortening across each 90° quadrant — zero cross-fade ghosting!
-        const normOff = Math.abs(offsetDeg) / 45;
-        studioCylScale = 1.0 - 0.12 * normOff * normOff;
-      } else if (mode === "avatar") {
+      if (mode === "avatar") {
         const isSettledIdle =
           !isSpinningFinger &&
           !autoSpinRef.current &&
           Math.abs(velYawRef.current) < 0.08;
-        if (
-          glTexStudioFront &&
-          ((isSettledIdle && distFront <= 2.6) || (!glTexA && distFront < 45))
-        ) {
+        if (!glTexA) {
+          // Instant 0ms studio display during initial ~60ms before `_fast.webp` uploads to GPU
+          if (distBack < 90 && glTexStudioBack) {
+            studioMix = 1.0;
+            primaryStudioTex = glTexStudioBack;
+          } else if (glTexStudioFront) {
+            studioMix = 1.0;
+            primaryStudioTex = glTexStudioFront;
+          }
+        } else if (glTexStudioFront && isSettledIdle && distFront <= 2.6) {
           studioMix = 1.0;
           primaryStudioTex = glTexStudioFront;
         } else if (glTexStudioBack && isSettledIdle && distBack <= 2.6) {
@@ -2282,7 +2306,7 @@ export function Interactive3DAvatarStage({
         }
       }
 
-      const cylBucket = isCustom4K ? Math.round(exactDeg * 2) : -1;
+      const cylBucket = -1;
 
       const needsMotionFrame =
         autoSpinRef.current ||
@@ -2334,7 +2358,9 @@ export function Interactive3DAvatarStage({
           : isNarrowMobile
           ? 38
           : 50
-        : Math.round(ch * 0.022);
+        : seamlessStage
+        ? Math.round(ch * 0.022)
+        : Math.max(18, Math.round(ch * 0.045));
       const baseBotPad = showHud
         ? isNarrowMobile
           ? 44
@@ -2412,7 +2438,7 @@ export function Interactive3DAvatarStage({
       let renderedViaWebGL = false;
 
       const hasUploadedBase = Boolean(
-        !isCustom4K && hasAtlas && glTexA && frameIdx >= 0 && uploadedBundleRef
+        hasAtlas && glTexA && frameIdx >= 0 && uploadedBundleRef
       );
       const canRenderStudioOnly = Boolean(
         studioMix > 0.99 && primaryStudioTex
@@ -2519,6 +2545,7 @@ export function Interactive3DAvatarStage({
         let spliceLocalF = 0.03;
         let upperModeId = 1;
         let frontFacingW = 0;
+        let useUpperB = false;
 
         if (hasValidUpper && upSpec && upB) {
           const uCols = upB.cols || ATLAS_COLS;
@@ -2528,7 +2555,8 @@ export function Interactive3DAvatarStage({
           const uChCell = upB.cellH || ATLAS_CELL_H;
           const uTotal = upB.totalFrames || uPerSheet;
           const uFrameIdx = Math.floor(normProgress * uTotal) % uTotal;
-          const uLocal = uFrameIdx % uPerSheet;
+          useUpperB = uFrameIdx >= uPerSheet && Boolean(glTexUpperB);
+          const uLocal = useUpperB ? uFrameIdx - uPerSheet : uFrameIdx % uPerSheet;
           const uCol = uLocal % uCols;
           const uRow = (uLocal / uCols) | 0;
           const uPadU = 0.5 / (uCols * uCwCell);
@@ -2545,7 +2573,9 @@ export function Interactive3DAvatarStage({
           );
           spliceLocalF = Math.max(0.015, upSpec.featherVirtual / ATLAS_ROI_H);
           upperModeId =
-            upSpec.blendMode === "open_outer_over_dress"
+            upSpec.blendMode === "jacket_over_pants"
+              ? 4
+              : upSpec.blendMode === "open_outer_over_dress"
               ? 2
               : upSpec.blendMode === "closed_outer_over_dress"
               ? 3
@@ -2622,7 +2652,11 @@ export function Interactive3DAvatarStage({
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(
           gl.TEXTURE_2D,
-          hasValidUpper ? glTexUpper : glDummyTex
+          hasValidUpper
+            ? useUpperB
+              ? glTexUpperB
+              : glTexUpper
+            : glDummyTex
         );
         gl.activeTexture(gl.TEXTURE2);
         gl.bindTexture(
@@ -2887,6 +2921,7 @@ export function Interactive3DAvatarStage({
         if (glTexA) gl.deleteTexture(glTexA);
         if (glTexB) gl.deleteTexture(glTexB);
         if (glTexUpper) gl.deleteTexture(glTexUpper);
+        if (glTexUpperB) gl.deleteTexture(glTexUpperB);
         if (glTexStudioFront) gl.deleteTexture(glTexStudioFront);
         if (glTexStudioSideR) gl.deleteTexture(glTexStudioSideR);
         if (glTexStudioBack) gl.deleteTexture(glTexStudioBack);
@@ -2953,30 +2988,6 @@ export function Interactive3DAvatarStage({
           className="pointer-events-none absolute inset-0 w-full h-full"
         />
       </div>
-
-      {/* Live Physical Size-Fit Indicator when inspecting XS / S / M / L / XL on Body */}
-      {hasExplicitSizeControl &&
-        !seamlessStage &&
-        visualSizeMorph.slotCode !== 5 &&
-        Math.abs(visualSizeMorph.sizeStep) > 0.05 && (
-          <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full bg-white/94 backdrop-blur-md border border-[#ECD7E1] shadow-sm flex items-center gap-1.5 whitespace-nowrap">
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                visualSizeMorph.tone === "tight" || visualSizeMorph.tone === "snug"
-                  ? "bg-[#D97706]"
-                  : visualSizeMorph.tone === "ideal"
-                  ? "bg-[#10B981]"
-                  : "bg-[#B83B6A]"
-              }`}
-            />
-            <span className="text-[10.5px] font-bold text-[#22131A]">
-              {visualSizeMorph.badgeTitle}
-            </span>
-            <span className="hidden sm:inline text-[10px] font-semibold text-[#962953]">
-              • {visualSizeMorph.badgeDetail}
-            </span>
-          </div>
-        )}
 
       {showHud && isLoadingFrames && mode === "avatar" && (
         <div className="pointer-events-none absolute top-11 left-1/2 -translate-x-1/2 z-20 px-2.5 py-1 rounded-full bg-white/95 border border-black/[0.08] shadow-xs text-[10px] font-bold text-[#244B3B] inline-flex items-center gap-1">

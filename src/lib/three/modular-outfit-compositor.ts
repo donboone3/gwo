@@ -5,7 +5,7 @@ import {
 } from "./avatar-ready-pipeline";
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || "";
-export const LAYER_VER = "mod39";
+export const LAYER_VER = "mod41";
 
 const ISOLATED_CUSTOM_URL_MEMO = new Map<string, string>();
 
@@ -603,8 +603,8 @@ export function composeModularOutfitToCanvas(params: {
     if (exactUrl) customOverlays.push({ product: shoeProd, cleanUrl: exactUrl });
   }
 
-  // Cascade natural studio hair locks over sleeveless/strapless tops and over the back collar of jackets!
-  if ((!dressProd && !outerProd) || (outerProd && angle === "back") || (dressProd && !MOD_DRESS_SLUG[dressProd.id])) {
+  // Cascade natural studio hair locks over sleeveless/strapless tops on front/back when no jacket is worn
+  if ((!dressProd && !outerProd) || (dressProd && !MOD_DRESS_SLUG[dressProd.id])) {
     orderedUrls.push(modUrl(`hair_over_${sfx}`));
   }
 
@@ -627,6 +627,10 @@ export function composeModularOutfitToCanvas(params: {
     } else {
       const exactUrl = resolveExactProductAngleUrl(outerProd, angle);
       if (exactUrl) customOverlays.push({ product: outerProd, cleanUrl: exactUrl });
+    }
+    // On 180° Back, cascade natural wavy hair OVER the jacket collar so hair is never horizontally clipped!
+    if (angle === "back") {
+      orderedUrls.push(modUrl(`hair_over_back`));
     }
   }
 
@@ -693,28 +697,14 @@ export function composeModularOutfitToCanvas(params: {
   for (let i = 0; i < decodedLayers.length; i++) {
     const ly = decodedLayers[i];
     if (i === 0) {
-      // Base character layer: strip cream shapewear under garments and clear base pointed pumps below ankle!
+      // Base character layer (pre-cleaned on disk — ZERO main-thread getImageData CPU loops!)
       ctx.drawImage(ly, 0, 0, 900, 1355);
       if (dressProd && MOD_DRESS_SLUG[dressProd.id]) {
         ctx.clearRect(0, 0, 900, 915);
-      } else {
-        // Strip base cream bandeau & shapewear shorts (y=305..776, x=335..565) while keeping warm tan skin 100% intact!
-        try {
-          const sub = ctx.getImageData(335, 305, 230, 472);
-          const sd = sub.data;
-          for (let k = 0; k < sd.length; k += 4) {
-            if (sd[k + 3] === 0) continue;
-            const r = sd[k];
-            const b = sd[k + 2];
-            // Cream/white shapewear has high blue (> 130) and low red-blue warmth (< 42); tan skin has r - b >= 45!
-            if (b > 115 && r - b < 42) {
-              sd[k + 3] = 0;
-            }
-          }
-          ctx.putImageData(sub, 335, 305);
-        } catch {
-          // Guard against WebKit canvas memory or CORS taint exceptions
-        }
+      } else if (outerProd && MOD_OUTER_SLUG[outerProd.id]) {
+        // Long-sleeve outerwear covers shoulders & arms down to wrists (y>=652): clear bare base outer arms so zero brown skin strips peek outside sleeves!
+        ctx.clearRect(0, 252, 345, 400);
+        ctx.clearRect(555, 252, 345, 400);
       }
       const isMidiSkirt = Boolean(
         !dressProd &&
@@ -722,9 +712,8 @@ export function composeModularOutfitToCanvas(params: {
             botProd?.id === "prod-ae-chocolate-satin-midi")
       );
       if (coversShins || isMidiSkirt) {
-        // Clear wider curvier base hips/thighs while keeping hands/thumbs (x<=332 & x>=568 below y=690) 100% intact!
-        ctx.clearRect(326, 525, 248, 165);
-        ctx.clearRect(333, 690, 234, 76);
+        // Clear wider curvier base hips/thighs cleanly through the palm air gap (x=319..581) while keeping hands/fingers (x<=315 & x>=584) 100% intact!
+        ctx.clearRect(319, 525, 262, 242);
       }
       if (coversShins) {
         // Clear all lower shins, calves & base pumps below y=765 (safely below hands at y<=755!) so trouser hems & _under_ shoes have ZERO double-shoe artifacts!

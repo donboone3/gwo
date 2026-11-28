@@ -1183,10 +1183,10 @@ export const CURATED_100_OUTFIT_DESIGNS: CuratedOutfitDesign[] =
       fallbackLookIdx: seed.fallbackLookIdx,
       frontAvatarUrl: hasCanonicalStudio
         ? `${BASE}/models/runway_ai/ae_outfit_${seed.prebakedLookIdx}_front.webp?v=rw4k6`
-        : `${BASE}/models/runway_curated/curated_${padNum}_front.webp?v=mod39`,
+        : `${BASE}/models/runway_curated/curated_${padNum}_front.webp?v=mod41`,
       backAvatarUrl: hasCanonicalStudio
         ? `${BASE}/models/runway_ai/ae_outfit_${seed.prebakedLookIdx}_back.webp?v=rw4k6`
-        : `${BASE}/models/runway_curated/curated_${padNum}_back.webp?v=mod39`,
+        : `${BASE}/models/runway_curated/curated_${padNum}_back.webp?v=mod41`,
       isModularRemix: false,
     };
   });
