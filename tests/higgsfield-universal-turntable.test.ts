@@ -214,19 +214,16 @@ describe("Universal Dual-Sheet 1024p HD Higgsfield 360° Turntable Engine (Store
       sourceType: "aliexpress_dropship",
     });
 
-    // Jacket over Dress: uses coherent Jacket-Over-Dress donor (14) with independent Noir Blazer + Emerald Dress GPU shifts and 4K modular studio mix!
+    // Jacket over Dress: keeps true Dress turntable (2) on Base and layers real Blazer (7) via 72-frame dual-sheet upperOverlay!
     const jacketOverDress = resolveTurntableSpecForOutfit(
       [emeraldDress, noirBlazer],
       [emeraldDress, noirBlazer]
     );
-    expect(jacketOverDress.lookIdx).toBe(14);
+    expect(jacketOverDress.lookIdx).toBe(2);
     expect(jacketOverDress.isCustomMix).toBe(true);
-    expect(
-      jacketOverDress.colorwayShifts?.some((s) => s.targetHex === "#18191D")
-    ).toBe(true);
-    expect(
-      jacketOverDress.colorwayShifts?.some((s) => s.targetHex === "#1F5441")
-    ).toBe(true);
+    expect(jacketOverDress.upperOverlay?.lookIdx).toBe(7);
+    expect(jacketOverDress.upperOverlay?.atlasUrlB).toBeTruthy();
+    expect(jacketOverDress.upperOverlay?.blendMode).toBe("open_outer_over_dress");
 
     // Shirt Swap: keeps Champagne Trousers on coherent donor (0) and shifts ONLY the top zone to Blush Rose!
     const shirtSwap = resolveTurntableSpecForOutfit(

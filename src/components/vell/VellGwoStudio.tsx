@@ -725,8 +725,8 @@ export function VellGwoStudio() {
         price: w.product.price,
         size: w.selectedSize || recSize,
         imageUrl: w.product.imageUrl,
-        avatarFrontUrl: H(STUDIO_LOOKS[lookIdx].file, 900),
-        avatarBackUrl: H_BACK(STUDIO_LOOKS[lookIdx].file),
+        avatarFrontUrl: STUDIO_LOOKS[lookIdx].frontAvatarUrl,
+        avatarBackUrl: STUDIO_LOOKS[lookIdx].backAvatarUrl,
         storeUrl: w.product.canonicalUrl,
       });
     });
@@ -1319,7 +1319,7 @@ export function VellGwoStudio() {
                             </div>
                           ) : (
                             <img
-                              src={H(lk.file, 260)}
+                              src={lk.frontAvatarUrl}
                               alt={lk.name}
                               loading="lazy"
                               className="h-full object-contain object-bottom"

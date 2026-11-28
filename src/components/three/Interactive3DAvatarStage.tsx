@@ -1518,6 +1518,7 @@ export function Interactive3DAvatarStage({
                  float isSleeveFabric = clamp((rawLumU - 0.46) / 0.10, 0.0, 1.0)
                    * (1.0 - isWarmCamelTote)
                    * (1.0 - smoothstep(0.472, 0.494, sLoc.y))
+                   * (1.0 - smoothstep(0.115, 0.145, abs(sLoc.x - 0.478)))
                    * cUp.a;
                  // Suppress any stray outer bare-arm edge or dark corset-tie loop on Base (sLoc.y in [spY..0.495])!
                  float lumBase = 0.299 * bRgb.r + 0.587 * bRgb.g + 0.114 * bRgb.b;

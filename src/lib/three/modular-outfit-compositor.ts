@@ -5,7 +5,7 @@ import {
 } from "./avatar-ready-pipeline";
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || "";
-export const LAYER_VER = "mod41";
+export const LAYER_VER = "mod45";
 
 const ISOLATED_CUSTOM_URL_MEMO = new Map<string, string>();
 
@@ -727,6 +727,37 @@ export function composeModularOutfitToCanvas(params: {
       }
     } else {
       ctx.drawImage(ly, 0, 0, 900, 1355);
+      // When layering a long-sleeve Jacket/Coat OVER a Dress, clear the dress layer's bare arms & hands
+      // and restore base cuff-aligned hands so zero double-arm / 4-hand artifacts ever appear!
+      if (
+        i === 1 &&
+        dressProd &&
+        MOD_DRESS_SLUG[dressProd.id] &&
+        outerProd &&
+        MOD_OUTER_SLUG[outerProd.id]
+      ) {
+        // Clear ONLY bare shoulders/forearms above wrists (y=248..652) and outer hands outside dress skirt (y=652..785)!
+        ctx.clearRect(0, 248, 346, 232);
+        ctx.clearRect(554, 248, 346, 232);
+        ctx.clearRect(0, 480, 335, 172);
+        ctx.clearRect(565, 480, 335, 172);
+        ctx.clearRect(0, 652, 320, 133);
+        ctx.clearRect(580, 652, 320, 133);
+        ctx.drawImage(decodedLayers[0], 0, 652, 316, 118, 0, 652, 316, 118);
+        ctx.drawImage(decodedLayers[0], 584, 652, 316, 118, 584, 652, 316, 118);
+      }
+    }
+  }
+
+  // Wrap natural fingers OVER top-handle tote / mini-bag arches so her hand physically grips the handle!
+  if (includeBag && bagProd) {
+    const activeBagSlug = MOD_BAG_SLUG[bagProd.id];
+    if (activeBagSlug === "bag_camel_tote" || activeBagSlug === "bag_ivory_mini") {
+      if (angle === "front") {
+        ctx.drawImage(decodedLayers[0], 275, 675, 41, 84, 275, 675, 41, 84);
+      } else if (angle === "back") {
+        ctx.drawImage(decodedLayers[0], 584, 675, 41, 84, 584, 675, 41, 84);
+      }
     }
   }
 

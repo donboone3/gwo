@@ -1143,58 +1143,46 @@ export function resolveTurntableSpecForOutfit(
   const bag = hasUserBag ? bySlot.get("bag") : undefined;
 
   if (dress) {
-    // Dress + Outerwear layered together: use coherent Jacket-Over-Dress donor `14` (zero severed limbs in 360°!)
-    // with independent non-overlapping GPU colorway shifts for Jacket `[0.19, 0.41]` and Dress `[0.412, 0.79]`,
-    // while 4K Studio Modular Layer renders the exact 1:1 modular blazer & dress at Front 0° and Back 180°!
+    // Dress + Outerwear layered together: layer full-sleeve Jacket `upperOverlay` cleanly OVER the real Dress turntable!
+    // Zero horizontal color cut lines on sleeves or skirt, and 100% true dress silhouette & hem length!
     if (outer) {
-      const comboLookIdx = 14;
-      const comboUrls = turntableUrlsForIndex(comboLookIdx);
-      const comboShifts: ColorwayShiftSpec[] = [];
+      const baseLookIdx = resolveDonorLookForDress(dress);
+      const baseUrls = turntableUrlsForIndex(baseLookIdx);
+      const baseShifts: ColorwayShiftSpec[] = [];
+      const dShift = buildSlotShiftForLook(dress, baseLookIdx, "dress");
+      if (dShift) baseShifts.push(dShift);
+      const sShift = buildSlotShiftForLook(shoes, baseLookIdx, "shoes");
+      if (sShift) baseShifts.push(sShift);
 
-      const outerHex = outer.colorHex || "#EFECE6";
-      if (hexDistance01(outerHex, "#F2EFE9") > 0.08) {
-        comboShifts.push({
-          targetHex: outerHex,
-          nativeHex: "#F2EFE9",
-          isMetallic: isMetallicProduct(outer),
-          hasExplicitColorName: hasExplicitColorKeyword(outer),
-          sourceMask: "champagne_ivory",
-          yRange: [0.19, 0.41],
-        });
-      }
+      const outerSpec = resolveDonorSpecForOuterwear(outer);
+      const upLookIdx = outerSpec.lookIdx === 14 ? 1 : outerSpec.lookIdx;
+      const upUrls = turntableUrlsForIndex(upLookIdx);
+      const upShifts: ColorwayShiftSpec[] = [];
+      const uShift = buildSlotShiftForLook(outer, upLookIdx, "outerwear");
+      if (uShift) upShifts.push(uShift);
 
-      const dressHex = dress.colorHex || "#1F5441";
-      if (hexDistance01(dressHex, "#EDE2C8") > 0.08) {
-        comboShifts.push({
-          targetHex: dressHex,
-          nativeHex: "#EDE2C8",
-          isMetallic: isMetallicProduct(dress),
-          hasExplicitColorName: hasExplicitColorKeyword(dress),
-          sourceMask: "champagne_ivory",
-          yRange: [0.412, 0.79],
-        });
-        // Also color the visible center V-neck dress bodice inside the open jacket lapels!
-        comboShifts.push({
-          targetHex: dressHex,
-          nativeHex: "#EDE2C8",
-          isMetallic: isMetallicProduct(dress),
-          hasExplicitColorName: hasExplicitColorKeyword(dress),
-          sourceMask: "champagne_ivory",
-          yRange: [0.25, 0.41],
-          xRange: [0.435, 0.545],
-        });
-      }
-
-      const sShift = buildSlotShiftForLook(shoes, comboLookIdx, "shoes");
-      if (sShift) comboShifts.push(sShift);
-
+      const useFullSleeveMask = upLookIdx === 1 || upLookIdx === 5;
       return {
-        cacheKey: `hf:mix:d14:${dress.id}:o${outer.id}|sk:${skinToneTargetHex || "def"}`,
+        cacheKey: `hf:mix:do:${baseLookIdx}:${dress.id}:o${outer.id}|sk:${skinToneTargetHex || "def"}`,
         kind: "higgsfield_mp4",
-        lookIdx: comboLookIdx,
-        ...comboUrls,
-        colorwayShift: comboShifts[0],
-        colorwayShifts: comboShifts.length > 0 ? comboShifts : undefined,
+        lookIdx: baseLookIdx,
+        ...baseUrls,
+        colorwayShift: baseShifts[0],
+        colorwayShifts: baseShifts.length > 0 ? baseShifts : undefined,
+        upperOverlay: {
+          lookIdx: upLookIdx,
+          fastAtlasUrl: upUrls.fastAtlasUrl,
+          atlasUrl: upUrls.atlasUrl,
+          atlasUrlB: upUrls.atlasUrlB,
+          blendMode: useFullSleeveMask
+            ? "jacket_over_pants"
+            : outerSpec.isClosed
+            ? "closed_outer_over_dress"
+            : "open_outer_over_dress",
+          spliceYVirtual: useFullSleeveMask ? 0.422 : outerSpec.spliceYVirtual,
+          featherVirtual: 0.022,
+          colorwayShifts: upShifts.length > 0 ? upShifts : undefined,
+        },
         isCustomMix: true,
         hasBagEquipped: hasUserBag,
         skinToneTargetHex,

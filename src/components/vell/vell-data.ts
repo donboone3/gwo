@@ -68,6 +68,8 @@ export interface StudioLook {
   stylistNote?: string;
   category: "everyday" | "athletic" | "sleep" | "formal" | "party" | "street";
   file: string;
+  frontAvatarUrl: string;
+  backAvatarUrl: string;
   productId?: string;
   relatedProductIds?: string[];
   friendOwner?: string;
@@ -122,7 +124,9 @@ export const STUDIO_LOOKS: StudioLook[] = CURATED_100_OUTFIT_DESIGNS.map(
       occasion: design.occasion,
       stylistNote: design.stylistNote,
       category: design.closetCategory,
-      file: `ae:${design.prebakedLookIdx ?? design.fallbackLookIdx}`,
+      file: design.frontAvatarUrl,
+      frontAvatarUrl: design.frontAvatarUrl,
+      backAvatarUrl: design.backAvatarUrl,
       productId: design.productIds[0],
       relatedProductIds: design.productIds,
       friendOwner: FRIEND_ROTATION[idx % FRIEND_ROTATION.length],
