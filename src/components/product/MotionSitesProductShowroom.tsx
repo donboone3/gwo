@@ -5,8 +5,8 @@ import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
+  ChevronDown,
   Rotate3d,
-  ScanLine,
   ShoppingBag,
 } from "lucide-react";
 import { useGwo } from "@/context/GwoAppContext";
@@ -17,11 +17,7 @@ import {
   formatCompactOutfitTitle,
   formatCompactProductTitle,
 } from "@/lib/catalog/compact-title";
-import {
-  deriveFullBodyDimensionsFromProfile,
-  formatHeightFeetInches,
-} from "@/lib/three/body-scan-analyzer";
-import { certifyClothingItemRealism } from "@/lib/realism/master-avatar-clothing-realism";
+import { deriveFullBodyDimensionsFromProfile } from "@/lib/three/body-scan-analyzer";
 import {
   CURATED_100_OUTFIT_DESIGNS,
   CuratedOutfitDesign,
@@ -256,11 +252,6 @@ export function MotionSitesProductShowroom({
         product,
         activeSize
       ),
-    [activeSize, bodyDims, product]
-  );
-
-  const realismCert = useMemo(
-    () => certifyClothingItemRealism(product, bodyDims, activeSize),
     [activeSize, bodyDims, product]
   );
 
@@ -541,23 +532,19 @@ export function MotionSitesProductShowroom({
               </div>
             </div>
 
-            {/* ACUTE BODY-SCAN FIT PREDICTION ENGINE CARD */}
+            {/* COMPACT SCANNABLE FIT SUMMARY */}
             <div
               id="gwo-pdp-acute-fit-card"
-              className="rounded-[28px] bg-white border border-[#ECD7E1] p-5 sm:p-6 space-y-4 shadow-[0_12px_32px_rgba(150,41,83,0.04)]"
+              className="rounded-[28px] bg-white border border-[#ECD7E1] p-5 space-y-3.5 shadow-[0_12px_32px_rgba(150,41,83,0.04)]"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <span className="inline-flex items-center gap-1 text-[10.5px] font-extrabold uppercase tracking-wider text-[#B83B6A]">
-                    <ScanLine className="w-3.5 h-3.5" /> Acute Body-Scan Fit
-                    Prediction
-                  </span>
-                  <h2 className="text-sm sm:text-base font-extrabold text-[#22131A] mt-0.5">
-                    Calibrated for Your{" "}
-                    {formatHeightFeetInches(bodyDims.heightInches)} Scan (
-                    {bodyDims.bustInches}&quot; B • {bodyDims.waistInches}&quot;
-                    W • {bodyDims.hipsInches}&quot; H)
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-extrabold text-[#22131A]">
+                    Your Fit • Size {activeSize}
                   </h2>
+                  <span className="px-2 py-0.5 rounded-full bg-[#FCECF3] text-[#962953] text-[10.5px] font-extrabold">
+                    {fitReport.confidencePct}% Match
+                  </span>
                 </div>
                 <div className="inline-flex items-center p-0.5 rounded-full bg-[#F8EAF0] border border-[#EBD2DE] shrink-0">
                   {(["in", "cm"] as const).map((u) => (
@@ -577,21 +564,8 @@ export function MotionSitesProductShowroom({
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-[#FCECF3] border border-[#F0C5D7] space-y-1">
-                <p className="text-xs font-bold text-[#852148]">
-                  {fitReport.headlineVerdict}
-                </p>
-                {fitReport.alternateOption && (
-                  <p className="text-[11px] font-medium text-[#962953]">
-                    Alternate sizing ({fitReport.alternateOption.size}):{" "}
-                    {fitReport.alternateOption.note}
-                  </p>
-                )}
-              </div>
-
-              {/* Zone-by-Zone Sub-Inch Ease Meters */}
               {fitReport.zones.length > 0 && (
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   {fitReport.zones.map((z) => {
                     const barColor =
                       z.feel === "too_tight"
@@ -602,366 +576,206 @@ export function MotionSitesProductShowroom({
                         ? "bg-[#B83B6A]"
                         : "bg-[#C48A78]";
                     return (
-                      <div
-                        key={z.zone}
-                        className="p-3 rounded-2xl bg-[#FDF7FA] border border-[#ECD7E1] space-y-1.5"
-                      >
+                      <div key={z.zone} className="space-y-1">
                         <div className="flex items-center justify-between text-xs">
-                          <span className="font-extrabold text-[#22131A]">
-                            {z.zone} • Your Scan:{" "}
-                            {fmtUnit(z.avatarInches, unit)}
+                          <span className="font-bold text-[#22131A]">
+                            {z.zone} ({fmtUnit(z.avatarInches, unit)})
                           </span>
-                          <span className="font-bold text-[#B83B6A]">
+                          <span className="font-semibold text-[#B83B6A]">
                             {z.feelLabel}
                           </span>
                         </div>
-
-                        <div className="relative h-2 rounded-full bg-[#F1E0E8] overflow-hidden">
+                        <div className="relative h-1.5 rounded-full bg-[#F1E0E8] overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all ${barColor}`}
                             style={{ width: `${z.meterPct}%` }}
                           />
                         </div>
-
-                        <div className="flex items-center justify-between text-[10.5px] text-[#5E636E]">
-                          <span>
-                            Body Spec: {z.garmentRange}
-                            {z.garmentCircumferenceInches !== undefined
-                              ? ` • Garment Cut: ${fmtUnit(
-                                  z.garmentCircumferenceInches,
-                                  unit
-                                )}`
-                              : ""}
-                          </span>
-                          <span className="font-semibold">
-                            Ease: {z.easeInches >= 0 ? "+" : ""}
-                            {fmtUnit(z.easeInches, unit)}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-[#4A4E57] leading-snug">
-                          {z.detailNote}
-                        </p>
                       </div>
                     );
                   })}
                 </div>
               )}
 
-              {/* Acute Vertical Hem, Inseam, Shoulder & Fabric Physics Readouts */}
               {fitReport.acuteScanMetrics && (
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="p-3 rounded-2xl bg-[#FAF9F6] border border-black/[0.06]">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#5E636E]">
-                      Hem / Proportion Landing
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  <div className="px-3 py-2 rounded-2xl bg-[#FDF7FA] border border-[#ECD7E1]">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#745C67]">
+                      Length
                     </p>
-                    <p className="text-xs font-bold text-[#141518] mt-0.5">
-                      {fitReport.acuteScanMetrics.hemLandingLabel}
-                    </p>
-                  </div>
-
-                  <div className="p-3 rounded-2xl bg-[#FAF9F6] border border-black/[0.06]">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#5E636E]">
-                      Fabric Stretch &amp; Weight
-                    </p>
-                    <p className="text-xs font-bold text-[#141518] mt-0.5">
-                      Up to +{fitReport.acuteScanMetrics.stretchMaxPct}% Give
-                      {fitReport.acuteScanMetrics.fabricWeightGsm
-                        ? ` • ${fitReport.acuteScanMetrics.fabricWeightGsm} GSM`
-                        : ""}
+                    <p className="text-xs font-bold text-[#22131A] mt-0.5 truncate">
+                      {fitReport.acuteScanMetrics.hemLandingLabel.replace(
+                        /\s*\([^)]*\)/g,
+                        ""
+                      )}
                     </p>
                   </div>
-
-                  {fitReport.acuteScanMetrics.shoulderNote && (
-                    <div className="col-span-2 p-3 rounded-2xl bg-[#FAF9F6] border border-black/[0.06]">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#5E636E]">
-                        Shoulder Seam vs Your{" "}
-                        {fmtUnit(
-                          fitReport.acuteScanMetrics.customerShoulderInches,
-                          unit
-                        )}{" "}
-                        Scan
-                      </p>
-                      <p className="text-xs font-semibold text-[#141518] mt-0.5">
-                        {fitReport.acuteScanMetrics.shoulderNote}
-                      </p>
-                    </div>
-                  )}
-
-                  {fitReport.acuteScanMetrics.inseamBreakNote && (
-                    <div className="col-span-2 p-3 rounded-2xl bg-[#FAF9F6] border border-black/[0.06]">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#5E636E]">
-                        Inseam Break vs Your{" "}
-                        {fmtUnit(
-                          fitReport.acuteScanMetrics
-                            .estimatedCustomerInseamInches,
-                          unit
-                        )}{" "}
-                        Leg Scan
-                      </p>
-                      <p className="text-xs font-semibold text-[#141518] mt-0.5">
-                        {fitReport.acuteScanMetrics.inseamBreakNote}
-                      </p>
-                    </div>
-                  )}
+                  <div className="px-3 py-2 rounded-2xl bg-[#FDF7FA] border border-[#ECD7E1]">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#745C67]">
+                      Stretch
+                    </p>
+                    <p className="text-xs font-bold text-[#22131A] mt-0.5">
+                      Up to +{fitReport.acuteScanMetrics.stretchMaxPct}%
+                    </p>
+                  </div>
                 </div>
               )}
 
-              <div className="pt-1 border-t border-black/[0.06] space-y-1">
-                <p className="text-[11px] font-bold text-[#141518]">
-                  {fitReport.lengthComparison.modelSummary}
-                </p>
-                <p className="text-[11px] text-[#5E636E] leading-relaxed">
-                  {fitReport.lengthComparison.proportionNote}
-                </p>
-                <p className="text-[11px] font-semibold text-[#B83B6A]">
-                  Material Physics: {realismCert.fabricProfile.displayName} —{" "}
-                  {fitReport.fabricSummary}
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* ==================== SECTION 2: COMPLETE PHYSICAL GARMENT MEASUREMENT MATRIX ==================== */}
-        <section
-          id="gwo-pdp-measurement-matrix"
-          className="rounded-[28px] bg-white border border-[#ECD7E1] p-5 sm:p-7 space-y-4 shadow-[0_12px_32px_rgba(150,41,83,0.03)]"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-[#B83B6A]">
-                Verified Physical Garment Specifications
-              </span>
-              <h2 className="font-editorial text-xl sm:text-2xl font-semibold text-[#22131A]">
-                Exact Garment &amp; Body Measurement Chart ({unit.toUpperCase()}
-                )
-              </h2>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-[#745C67]">
-                Highlighted row = Your Size {fitReport.recommendedSize} Body
-                Scan Match
-              </span>
-              <div className="inline-flex items-center p-0.5 rounded-full bg-[#F8EAF0] border border-[#EBD2DE]">
-                {(["in", "cm"] as const).map((u) => (
-                  <button
-                    key={u}
-                    type="button"
-                    onClick={() => setUnit(u)}
-                    className={`px-3 py-1 rounded-full text-xs font-bold uppercase cursor-pointer ${
-                      unit === u ? "bg-[#22131A] text-white" : "text-[#6E5360]"
-                    }`}
-                  >
-                    {u === "in" ? "Inches" : "Centimeters"}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-black/10 text-[11px] font-extrabold uppercase tracking-wider text-[#5E636E]">
-                  <th className="py-3 px-3">Size</th>
-                  {isShoe ? (
-                    <>
-                      <th className="py-3 px-3">Footbed Length</th>
-                      <th className="py-3 px-3">Forefoot Width</th>
-                      <th className="py-3 px-3">Heel Pitch</th>
-                      <th className="py-3 px-3">Total Shaft / Height</th>
-                    </>
-                  ) : isBag ? (
-                    <>
-                      <th className="py-3 px-3">Width</th>
-                      <th className="py-3 px-3">Height</th>
-                      <th className="py-3 px-3">Gusset Depth</th>
-                      <th className="py-3 px-3">Strap / Handle Drop</th>
-                    </>
-                  ) : isBelt ? (
-                    <>
-                      <th className="py-3 px-3">Waist Fit Range</th>
-                      <th className="py-3 px-3">Center Notch</th>
-                      <th className="py-3 px-3">Total Strap Length</th>
-                      <th className="py-3 px-3">Strap Width</th>
-                    </>
-                  ) : (
-                    <>
-                      <th className="py-3 px-3">Body Bust</th>
-                      <th className="py-3 px-3">Body Waist</th>
-                      <th className="py-3 px-3">Body Hips</th>
-                      <th className="py-3 px-3">Garment Cut (B / W / H)</th>
-                      <th className="py-3 px-3">Shoulder</th>
-                      <th className="py-3 px-3">Length</th>
-                      <th className="py-3 px-3">Inseam / Rise</th>
-                    </>
-                  )}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-black/[0.06]">
-                {sizeKeys.map((sz) => {
-                  const spec = product.sizeChartInches?.[sz] || {};
-                  const isRec = fitReport.recommendedSize === sz;
-                  const isInspected = activeSize === sz;
-                  return (
-                    <tr
-                      key={sz}
-                      onClick={() => setSelectedSize(sz)}
-                      className={`cursor-pointer transition ${
-                        isInspected
-                          ? "bg-[#FCECF3] font-bold"
-                          : "hover:bg-[#FDF7FA]"
-                      }`}
-                    >
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <span className="font-extrabold text-[#22131A]">
-                          {isShoe ? `US ${sz}` : sz}
-                        </span>
-                        {isRec && (
-                          <span className="ml-2 px-2 py-0.5 rounded-full bg-[#B83B6A] text-white text-[9.5px] font-extrabold">
-                            Your Match
-                          </span>
+              {/* Collapsible Size Chart */}
+              <details
+                id="gwo-pdp-measurement-matrix"
+                className="group pt-1 border-t border-[#ECD7E1]"
+              >
+                <summary className="list-none flex items-center justify-between py-1.5 text-xs font-bold text-[#22131A] cursor-pointer select-none">
+                  <span>Size Chart ({unit.toUpperCase()})</span>
+                  <ChevronDown className="w-4 h-4 text-[#B83B6A] transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="overflow-x-auto pt-2">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-black/10 text-[10.5px] font-bold uppercase text-[#5E636E]">
+                        <th className="py-2 px-2">Size</th>
+                        {isShoe ? (
+                          <>
+                            <th className="py-2 px-2">Length</th>
+                            <th className="py-2 px-2">Heel</th>
+                          </>
+                        ) : isBag ? (
+                          <>
+                            <th className="py-2 px-2">Width</th>
+                            <th className="py-2 px-2">Height</th>
+                            <th className="py-2 px-2">Drop</th>
+                          </>
+                        ) : isBelt ? (
+                          <>
+                            <th className="py-2 px-2">Waist</th>
+                            <th className="py-2 px-2">Length</th>
+                          </>
+                        ) : (
+                          <>
+                            <th className="py-2 px-2">Bust</th>
+                            <th className="py-2 px-2">Waist</th>
+                            <th className="py-2 px-2">Hips</th>
+                            <th className="py-2 px-2">Length</th>
+                          </>
                         )}
-                      </td>
-                      {isShoe ? (
-                        <>
-                          <td className="py-3 px-3">
-                            {fmtUnit(spec.footLengthIn, unit)}
-                          </td>
-                          <td className="py-3 px-3">
-                            {fmtUnit(spec.widthIn, unit)}
-                          </td>
-                          <td className="py-3 px-3">
-                            {fmtUnit(
-                              spec.heelHeightIn ??
-                                product.fitMetadata?.heelHeightInches,
-                              unit
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-black/[0.06]">
+                      {sizeKeys.map((sz) => {
+                        const spec = product.sizeChartInches?.[sz] || {};
+                        const isInspected = activeSize === sz;
+                        return (
+                          <tr
+                            key={sz}
+                            onClick={() => setSelectedSize(sz)}
+                            className={`cursor-pointer ${
+                              isInspected ? "bg-[#FCECF3] font-bold" : ""
+                            }`}
+                          >
+                            <td className="py-2 px-2 whitespace-nowrap font-extrabold">
+                              {isShoe ? `US ${sz}` : sz}
+                            </td>
+                            {isShoe ? (
+                              <>
+                                <td className="py-2 px-2">
+                                  {fmtUnit(spec.footLengthIn, unit)}
+                                </td>
+                                <td className="py-2 px-2">
+                                  {fmtUnit(
+                                    spec.heelHeightIn ??
+                                      product.fitMetadata?.heelHeightInches,
+                                    unit
+                                  )}
+                                </td>
+                              </>
+                            ) : isBag ? (
+                              <>
+                                <td className="py-2 px-2">
+                                  {fmtUnit(spec.widthIn, unit)}
+                                </td>
+                                <td className="py-2 px-2">
+                                  {fmtUnit(spec.heightIn, unit)}
+                                </td>
+                                <td className="py-2 px-2">
+                                  {fmtUnit(
+                                    spec.strapDropIn ??
+                                      product.fitMetadata?.strapDropInches,
+                                    unit
+                                  )}
+                                </td>
+                              </>
+                            ) : isBelt ? (
+                              <>
+                                <td className="py-2 px-2">
+                                  {fmtRangeUnit(
+                                    spec.waistMin,
+                                    spec.waistMax,
+                                    unit
+                                  )}
+                                </td>
+                                <td className="py-2 px-2">
+                                  {fmtUnit(spec.lengthIn, unit)}
+                                </td>
+                              </>
+                            ) : (
+                              <>
+                                <td className="py-2 px-2">
+                                  {fmtRangeUnit(
+                                    spec.bustMin,
+                                    spec.bustMax,
+                                    unit
+                                  )}
+                                </td>
+                                <td className="py-2 px-2">
+                                  {fmtRangeUnit(
+                                    spec.waistMin,
+                                    spec.waistMax,
+                                    unit
+                                  )}
+                                </td>
+                                <td className="py-2 px-2">
+                                  {fmtRangeUnit(
+                                    spec.hipsMin,
+                                    spec.hipsMax,
+                                    unit
+                                  )}
+                                </td>
+                                <td className="py-2 px-2">
+                                  {fmtUnit(
+                                    spec.lengthIn ??
+                                      product.fitMetadata
+                                        ?.garmentLengthBySizeInches?.[sz],
+                                    unit
+                                  )}
+                                </td>
+                              </>
                             )}
-                          </td>
-                          <td className="py-3 px-3">
-                            {fmtUnit(spec.heightIn, unit)}
-                          </td>
-                        </>
-                      ) : isBag ? (
-                        <>
-                          <td className="py-3 px-3">
-                            {fmtUnit(spec.widthIn, unit)}
-                          </td>
-                          <td className="py-3 px-3">
-                            {fmtUnit(spec.heightIn, unit)}
-                          </td>
-                          <td className="py-3 px-3">
-                            {fmtUnit(spec.depthIn, unit)}
-                          </td>
-                          <td className="py-3 px-3">
-                            {fmtUnit(
-                              spec.strapDropIn ??
-                                product.fitMetadata?.strapDropInches,
-                              unit
-                            )}
-                          </td>
-                        </>
-                      ) : isBelt ? (
-                        <>
-                          <td className="py-3 px-3">
-                            {fmtRangeUnit(spec.waistMin, spec.waistMax, unit)}
-                          </td>
-                          <td className="py-3 px-3">
-                            {fmtUnit(spec.garmentWaistIn, unit)}
-                          </td>
-                          <td className="py-3 px-3">
-                            {fmtUnit(spec.lengthIn, unit)}
-                          </td>
-                          <td className="py-3 px-3">
-                            {fmtUnit(spec.widthIn, unit)}
-                          </td>
-                        </>
-                      ) : (
-                        <>
-                          <td className="py-3 px-3">
-                            {fmtRangeUnit(spec.bustMin, spec.bustMax, unit)}
-                          </td>
-                          <td className="py-3 px-3">
-                            {fmtRangeUnit(spec.waistMin, spec.waistMax, unit)}
-                          </td>
-                          <td className="py-3 px-3">
-                            {fmtRangeUnit(spec.hipsMin, spec.hipsMax, unit)}
-                          </td>
-                          <td className="py-3 px-3 text-[#244B3B]">
-                            {[
-                              spec.garmentBustIn
-                                ? `${fmtUnit(spec.garmentBustIn, unit)} B`
-                                : null,
-                              spec.garmentWaistIn
-                                ? `${fmtUnit(spec.garmentWaistIn, unit)} W`
-                                : null,
-                              spec.garmentHipsIn
-                                ? `${fmtUnit(spec.garmentHipsIn, unit)} H`
-                                : null,
-                            ]
-                              .filter(Boolean)
-                              .join(" • ") || "Calibrated"}
-                          </td>
-                          <td className="py-3 px-3">
-                            {fmtUnit(
-                              spec.shoulderWidthIn ??
-                                product.fitMetadata?.shoulderWidthBySizeInches?.[
-                                  sz
-                                ],
-                              unit
-                            )}
-                          </td>
-                          <td className="py-3 px-3">
-                            {fmtUnit(
-                              spec.lengthIn ??
-                                product.fitMetadata?.garmentLengthBySizeInches?.[
-                                  sz
-                                ],
-                              unit
-                            )}
-                          </td>
-                          <td className="py-3 px-3">
-                            {spec.inseamIn || product.fitMetadata?.inseamInches
-                              ? `${fmtUnit(
-                                  spec.inseamIn ??
-                                    product.fitMetadata?.inseamInches,
-                                  unit
-                                )} / ${fmtUnit(
-                                  spec.riseIn ?? product.fitMetadata?.riseInches,
-                                  unit
-                                )}`
-                              : "—"}
-                          </td>
-                        </>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            </div>
           </div>
         </section>
 
-        {/* ==================== SECTION 3: MOTIONSITES OUTFIT CAROUSEL (FROM 100 CURATED OUTFITS) ==================== */}
+        {/* ==================== SECTION 2: FULL OUTFIT BUNDLES ==================== */}
         <section
           id="gwo-pdp-styled-outfits"
-          className="space-y-4 px-3.5 sm:px-0"
+          className="space-y-3.5"
         >
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-[#B83B6A]">
-                100-Outfit Atelier Styling System
-              </span>
-              <h2 className="font-editorial text-xl sm:text-2xl font-semibold text-[#22131A]">
-                Styled in {featuredOutfits.length} Curated Outfits — Try Full
-                Look on Your 3D Body
-              </h2>
-            </div>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-editorial text-xl sm:text-2xl font-semibold text-[#22131A]">
+              Complete Outfits
+            </h2>
             <Link
               href="/shop"
               className="text-xs font-bold text-[#B83B6A] hover:underline inline-flex items-center gap-1"
             >
-              Browse All 100 Outfits on Runway <ArrowRight className="w-3.5 h-3.5" />
+              All Outfits <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
 
@@ -1100,16 +914,11 @@ export function MotionSitesProductShowroom({
           </div>
         </section>
 
-        {/* ==================== SECTION 4: COMPLETE THE LOOK (DEDICATED PRODUCT PAGES) ==================== */}
-        <section className="space-y-4 px-3.5 sm:px-0">
-          <div>
-            <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-[#B83B6A]">
-              Companion 360° Boutique Pieces
-            </span>
-            <h2 className="font-editorial text-xl sm:text-2xl font-semibold text-[#22131A]">
-              Complete the Look — Every Piece Has Its Own 360° Product Page
-            </h2>
-          </div>
+        {/* ==================== SECTION 3: PAIR IT WITH ==================== */}
+        <section className="space-y-3.5">
+          <h2 className="font-editorial text-xl sm:text-2xl font-semibold text-[#22131A]">
+            Pair It With
+          </h2>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
             {companionRecommendations.map((comp) => (
@@ -1134,7 +943,7 @@ export function MotionSitesProductShowroom({
                     ${comp.price}
                   </span>
                   <span className="text-[10.5px] font-bold text-[#B83B6A]">
-                    360° Page →
+                    View →
                   </span>
                 </div>
               </Link>
