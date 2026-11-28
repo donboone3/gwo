@@ -5,22 +5,11 @@ import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
-  Box,
-  Check,
-  Flame,
-  Layers,
   Rotate3d,
-  Ruler,
   ScanLine,
-  ShieldCheck,
   ShoppingBag,
-  Sparkles,
-  SunMedium,
-  User,
 } from "lucide-react";
 import { useGwo } from "@/context/GwoAppContext";
-import { Interactive3DAvatarStage } from "../three/Interactive3DAvatarStage";
-import { Worn3DPieceSpec } from "@/lib/three/parametric-3d-engine";
 import { GarmentArtwork } from "../studio/GarmentArtwork";
 import { buildTopLineAliExpressDropshipCatalog } from "@/lib/dropship/aliexpress-dropship";
 import { analyzeExactAvatarFit } from "@/lib/catalog/fit-intelligence";
@@ -32,19 +21,13 @@ import {
   deriveFullBodyDimensionsFromProfile,
   formatHeightFeetInches,
 } from "@/lib/three/body-scan-analyzer";
-import {
-  ImmersiveLightingPresetId,
-  MASTER_IMMERSIVE_LIGHTING_PRESETS,
-  MASTER_LIGHTING_PRESET_ORDER,
-  certifyClothingItemRealism,
-} from "@/lib/realism/master-avatar-clothing-realism";
+import { certifyClothingItemRealism } from "@/lib/realism/master-avatar-clothing-realism";
 import {
   CURATED_100_OUTFIT_DESIGNS,
   CuratedOutfitDesign,
   getCuratedOutfitsForProduct,
 } from "@/lib/stylist/curated-100-outfits";
 import { renderModularOutfitDataUrlAsync } from "@/lib/three/modular-outfit-compositor";
-import { routeProductTo360Tier } from "@/lib/higgsfield/credit-smart-360-pipeline";
 import { launchFlyToBag } from "@/lib/motion/fly-to-bag";
 import { Product } from "@/lib/types";
 
@@ -182,7 +165,7 @@ export function MotionSitesProductShowroom({
     customAvatar,
     addToBag,
     openDropshipCheckout,
-    setAvatarModalOpen,
+    openAvatar360,
     showToast,
   } = useGwo();
 
@@ -230,26 +213,15 @@ export function MotionSitesProductShowroom({
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Stage & Fit Inspection State
-  const [stageView, setStageView] = useState<
-    "avatar_3d" | "garment_3d" | "studio_cutout"
-  >("avatar_3d");
+  // Product Photo & Size State
   const [selectedSize, setSelectedSize] = useState<string>("");
+  const [activePhotoUrl, setActivePhotoUrl] = useState<string | null>(null);
   const [unit, setUnit] = useState<"in" | "cm">("in");
-  const [showHeatmap, setShowHeatmap] = useState(false);
-  const [showRings, setShowRings] = useState(false);
-  const [autoRotate, setAutoRotate] = useState(false);
-  const [yawOverride, setYawOverride] = useState<number | undefined>(undefined);
-  const [yawSeq, setYawSeq] = useState(0);
-  const [lightingId, setLightingId] =
-    useState<ImmersiveLightingPresetId>("editorial_daylight");
-  const [previewOutfitKey, setPreviewOutfitKey] = useState<string | null>(null);
 
   // Reset per-SKU overrides when navigating between product pages
   useEffect(() => {
     setSelectedSize("");
-    setPreviewOutfitKey(null);
-    setYawOverride(undefined);
+    setActivePhotoUrl(null);
   }, [product?.id]);
 
   const baseFit = useMemo(
@@ -292,11 +264,6 @@ export function MotionSitesProductShowroom({
     [activeSize, bodyDims, product]
   );
 
-  const tierDecision = useMemo(
-    () => routeProductTo360Tier(product),
-    [product]
-  );
-
   // Outfits from our 100-Outfit Collection featuring this product
   const featuredOutfits = useMemo(() => {
     const direct = getCuratedOutfitsForProduct(product.id);
@@ -304,38 +271,10 @@ export function MotionSitesProductShowroom({
     return CURATED_100_OUTFIT_DESIGNS.slice(0, 4);
   }, [product.id]);
 
-  const activePreviewOutfit = useMemo(
-    () =>
-      previewOutfitKey
-        ? featuredOutfits.find((o) => o.key === previewOutfitKey) || null
-        : null,
-    [featuredOutfits, previewOutfitKey]
-  );
-
-  const wornSpecsOnAvatar: Worn3DPieceSpec[] = useMemo(() => {
-    if (activePreviewOutfit) {
-      return activePreviewOutfit.productIds
-        .map((pid) => byId.get(pid))
-        .filter((p): p is Product => Boolean(p))
-        .map((p) => {
-          if (p.id === product.id) {
-            return { product: p, selectedSize: activeSize };
-          }
-          const cFit = analyzeExactAvatarFit(
-            {
-              heightInches: bodyDims.heightInches,
-              bustInches: bodyDims.bustInches,
-              waistInches: bodyDims.waistInches,
-              hipsInches: bodyDims.hipsInches,
-              shoeSize: bodyDims.shoeSize,
-            },
-            p
-          );
-          return { product: p, selectedSize: cFit.recommendedSize };
-        });
-    }
-    return [{ product, selectedSize: activeSize }];
-  }, [activePreviewOutfit, activeSize, bodyDims, byId, product]);
+  const galleryPhotos = useMemo(() => {
+    const raw = product.fitMetadata?.galleryImages || [];
+    return raw.length > 1 ? raw : [];
+  }, [product]);
 
   const companionRecommendations = useMemo(() => {
     const companionIds = new Set<string>();
@@ -426,10 +365,6 @@ export function MotionSitesProductShowroom({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <span className="hidden md:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FCECF3] text-[#962953] text-[10.5px] font-bold">
-              <ShieldCheck className="w-3 h-3" /> SKU #{productIndex + 1}/
-              {fullCatalog.length} • 360° 3D Certified
-            </span>
             {prevProduct && (
               <Link
                 href={`/product/${encodeURIComponent(prevProduct.id)}`}
@@ -452,223 +387,73 @@ export function MotionSitesProductShowroom({
         </div>
       </div>
 
-      {/* ==================== SECTION 1: MOTIONSITES SPLIT LUXURY HERO ==================== */}
-      <main className="max-w-[1460px] mx-auto px-0 sm:px-6 pt-0 sm:pt-5 space-y-6 sm:space-y-12">
+      {/* ==================== SECTION 1: CLEAN PRODUCT IMAGE & SALES HERO ==================== */}
+      <main className="max-w-[1460px] mx-auto px-3 sm:px-6 pt-3 sm:pt-5 space-y-6 sm:space-y-12">
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
-          {/* LEFT COLUMN (7 COLS): PURE CLEAN STICKY 360° INTERACTIVE TURNTABLE STAGE (ZERO HEADERS/FOOTERS) */}
-          <div className="lg:col-span-7 lg:sticky lg:top-[116px]">
-            <div className="relative h-[calc(100svh-104px)] min-h-[460px] lg:h-[650px] sm:rounded-[28px] gwo-couture-stage-bg border-b sm:border border-[#E5D7CA] sm:shadow-[0_20px_50px_rgba(27,77,59,0.08)] overflow-hidden flex flex-col">
-              {/* Active Pure Clean 3D / Cutout Viewport */}
-              <div className="relative flex-1 min-h-0 w-full h-full gwo-couture-stage-bg">
-                {stageView === "avatar_3d" && (
-                  <Interactive3DAvatarStage
-                    mode="avatar"
-                    dimensions={bodyDims}
-                    wornPieces={wornSpecsOnAvatar}
-                    faceOvalDataUrl={customAvatar?.faceOvalDataUrl || null}
-                    customAvatarTurntableMp4Url={customAvatar?.turntableMp4Url}
-                    customAvatarTurntablePosterUrl={
-                      customAvatar?.turntablePosterUrl
-                    }
-                    visualMode={showHeatmap ? "heatmap" : "studio"}
-                    showMeasurementRings={showRings}
-                    externalSpinActive={autoRotate}
-                    externalYawDeg={yawOverride}
-                    externalYawSeq={yawSeq}
-                    seamlessStage={false}
-                    inertiaSpin={true}
-                    showHud={false}
+          {/* LEFT COLUMN (7 COLS): CLEAN STUDIO PRODUCT IMAGE */}
+          <div className="lg:col-span-7 lg:sticky lg:top-[116px] space-y-2.5">
+            <div className="relative h-[340px] sm:h-[480px] lg:h-[580px] rounded-[28px] bg-white border border-[#ECD7E1] shadow-[0_12px_32px_rgba(150,41,83,0.05)] overflow-hidden flex items-center justify-center p-6 sm:p-10">
+              {activePhotoUrl ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={activePhotoUrl}
+                  alt={product.title}
+                  className="max-w-full max-h-full object-contain"
+                />
+              ) : (
+                <div className="w-full max-w-[400px] h-full">
+                  <GarmentArtwork
+                    product={product}
+                    cleanCard
+                    className="w-full h-full"
                   />
-                )}
-
-                {stageView === "garment_3d" && (
-                  <Interactive3DAvatarStage
-                    mode="product"
-                    dimensions={bodyDims}
-                    singleProduct={product}
-                    selectedSize={activeSize}
-                    externalSpinActive={autoRotate}
-                    externalYawDeg={yawOverride}
-                    externalYawSeq={yawSeq}
-                    seamlessStage={false}
-                    inertiaSpin={true}
-                    showHud={false}
-                  />
-                )}
-
-                {stageView === "studio_cutout" && (
-                  <div className="w-full h-full flex items-center justify-center p-8 bg-white">
-                    <div className="w-full max-w-[420px] h-[420px]">
-                      <GarmentArtwork
-                        product={product}
-                        className="w-full h-full"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* RIGHT COLUMN (5 COLS — SCROLL DOWN ON MOBILE): CONTROLS, EDITORIAL DETAILS, BODY-SCAN FIT & CONVERSION */}
-          <div id="gwo-pdp-details-column" className="scroll-mt-24 px-3 sm:px-0 lg:col-span-5 space-y-5">
-            {/* Relocated 360° View, Angle & Fit Diagnostic Bar (Cleanly Outside Avatar Container!) */}
-            <div className="rounded-3xl bg-white border border-black/[0.08] p-3 space-y-2 shadow-[0_8px_24px_rgba(20,21,24,0.04)]">
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <div className="inline-flex items-center p-0.5 rounded-full bg-[#F3F4F6] border border-black/[0.06]">
-                  {(
-                    [
-                      ["avatar_3d", "Body 360°", User],
-                      ["garment_3d", "Item 360°", Box],
-                      ["studio_cutout", "Photo", Sparkles],
-                    ] as const
-                  ).map(([id, label, Icon]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setStageView(id)}
-                      className={`whitespace-nowrap px-2.5 py-1 rounded-full text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition ${
-                        stageView === id
-                          ? "bg-[#141518] text-white shadow-xs"
-                          : "text-[#5E636E] hover:text-[#141518]"
-                      }`}
-                    >
-                      <Icon className="w-3 h-3" />
-                      {label}
-                    </button>
-                  ))}
-                </div>
-
-                {stageView !== "studio_cutout" && (
-                  <div className="flex items-center gap-1">
-                    {stageView === "avatar_3d" && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setShowHeatmap((v) => !v)}
-                          className={`whitespace-nowrap px-2 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1 border cursor-pointer transition ${
-                            showHeatmap
-                              ? "bg-[#C80815] text-white border-[#C80815]"
-                              : "bg-white text-[#141518] border-black/10 hover:bg-[#F4F5F7]"
-                          }`}
-                        >
-                          <Flame className="w-3 h-3" /> Fit Map
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setShowRings((v) => !v)}
-                          className={`whitespace-nowrap px-2 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1 border cursor-pointer transition ${
-                            showRings
-                              ? "bg-[#244B3B] text-white border-[#244B3B]"
-                              : "bg-white text-[#141518] border-black/10 hover:bg-[#F4F5F7]"
-                          }`}
-                        >
-                          <Ruler className="w-3 h-3" /> Rings
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const idx =
-                          MASTER_LIGHTING_PRESET_ORDER.indexOf(lightingId);
-                        setLightingId(
-                          MASTER_LIGHTING_PRESET_ORDER[
-                            (idx + 1) % MASTER_LIGHTING_PRESET_ORDER.length
-                          ]
-                        );
-                      }}
-                      className="whitespace-nowrap px-2 py-1 rounded-full bg-white hover:bg-[#F4F5F7] border border-black/10 text-[10px] font-bold text-[#141518] inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <SunMedium className="w-3 h-3 text-[#244B3B]" />
-                      {MASTER_IMMERSIVE_LIGHTING_PRESETS[lightingId].shortLabel}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {stageView !== "studio_cutout" && (
-                <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                  {(
-                    [
-                      [0, "Front 0°"],
-                      [45, "45°"],
-                      [90, "Side 90°"],
-                      [180, "Back 180°"],
-                    ] as const
-                  ).map(([deg, lbl]) => (
-                    <button
-                      key={deg}
-                      type="button"
-                      onClick={() => {
-                        setAutoRotate(false);
-                        setYawOverride(deg);
-                        setYawSeq((s) => s + 1);
-                      }}
-                      className={`whitespace-nowrap px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer transition ${
-                        yawOverride === deg && !autoRotate
-                          ? "bg-[#141518] text-white"
-                          : "bg-[#F4F5F7] text-[#5E636E] hover:text-[#141518]"
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setYawOverride(undefined);
-                      setAutoRotate((v) => !v);
-                    }}
-                    className={`whitespace-nowrap px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer transition ${
-                      autoRotate
-                        ? "bg-[#244B3B] text-white"
-                        : "bg-[#F4F5F7] text-[#244B3B]"
-                    }`}
-                  >
-                    {autoRotate ? "Orbiting ●" : "360° Spin"}
-                  </button>
-                  {activePreviewOutfit && (
-                    <button
-                      type="button"
-                      onClick={() => setPreviewOutfitKey(null)}
-                      className="whitespace-nowrap px-2.5 py-1 rounded-full bg-[#141518] text-[#A7D7C5] text-[10px] font-bold cursor-pointer"
-                    >
-                      Solo Piece ✕
-                    </button>
-                  )}
                 </div>
               )}
             </div>
-            {/* Brand, Title, Price & PBR Material Spec */}
-            <div className="rounded-[28px] bg-white border border-[#ECD7E1] p-5 sm:p-6 space-y-4 shadow-[0_12px_32px_rgba(150,41,83,0.05)]">
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-[#B83B6A]">
-                    {product.brand} • {product.category.toUpperCase()}
-                  </span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#FCECF3] border border-[#F0C5D7] text-[10.5px] font-bold text-[#962953]">
-                    {realismCert.realismScorePct}% Realism •{" "}
-                    {tierDecision.tierSpec.marginalCreditCostUsd === 0
-                      ? "Instant WebGL 360°"
-                      : "360° Ready"}
-                  </span>
-                </div>
 
+            {galleryPhotos.length > 1 && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {galleryPhotos.map((g, idx) => {
+                  const selected =
+                    (activePhotoUrl === null && idx === 0) ||
+                    activePhotoUrl === g.url;
+                  return (
+                    <button
+                      key={`${g.url}-${idx}`}
+                      type="button"
+                      onClick={() => setActivePhotoUrl(idx === 0 ? null : g.url)}
+                      className={`h-16 w-16 rounded-2xl bg-white border p-1 shrink-0 overflow-hidden cursor-pointer transition ${
+                        selected
+                          ? "border-[#B83B6A] ring-2 ring-[#B83B6A]/20"
+                          : "border-[#ECD7E1] hover:border-[#D797B2]"
+                      }`}
+                      title={g.label}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={g.url}
+                        alt={g.label}
+                        className="w-full h-full object-contain"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* RIGHT COLUMN (5 COLS): SIMPLE, HIGH-CONVERTING DESCRIPTION & PURCHASE CARD */}
+          <div id="gwo-pdp-details-column" className="scroll-mt-24 lg:col-span-5 space-y-5">
+            <div className="rounded-[28px] bg-white border border-[#ECD7E1] p-5 sm:p-6 space-y-4 shadow-[0_12px_32px_rgba(150,41,83,0.05)]">
+              <div className="space-y-2">
                 <h1 className="font-editorial text-2xl sm:text-3xl font-semibold tracking-tight text-[#22131A] leading-tight">
                   {product.title}
                 </h1>
 
-                <div className="flex items-baseline justify-between gap-3 pt-1">
-                  <div className="flex items-baseline gap-2.5">
-                    <span className="font-editorial text-3xl font-bold text-[#22131A]">
-                      ${product.price}
-                    </span>
-                    <span className="text-xs font-semibold text-[#745C67]">
-                      USD • Free Boutique Air ({product.estDeliveryDays || 6}{" "}
-                      Days)
-                    </span>
-                  </div>
+                <div className="flex items-center justify-between gap-3 pt-0.5">
+                  <span className="font-editorial text-3xl font-bold text-[#22131A]">
+                    ${product.price}
+                  </span>
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FDF7FA] border border-[#ECD7E1]">
                     <span
                       className="w-3 h-3 rounded-full border border-black/15"
@@ -681,24 +466,27 @@ export function MotionSitesProductShowroom({
                 </div>
               </div>
 
-              {product.fitMetadata?.descriptionSummary && (
-                <p className="text-xs text-[#634B56] leading-relaxed">
-                  {product.fitMetadata.descriptionSummary}
-                </p>
-              )}
+              {/* Product Description & Key Details */}
+              <div className="space-y-2.5 text-sm text-[#4F3943] leading-relaxed">
+                {product.fitMetadata?.descriptionSummary && (
+                  <p>{product.fitMetadata.descriptionSummary}</p>
+                )}
+                {product.fitMetadata?.fabricComposition && (
+                  <p className="text-xs font-medium text-[#745C67]">
+                    {product.fitMetadata.fabricComposition}
+                  </p>
+                )}
+              </div>
 
-              {/* Interactive Size Selector */}
+              {/* Size Selector */}
               <div className="space-y-2 pt-1">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-[#22131A]">
-                    Select Size (Live 3D Drape &amp; Ease Simulation)
-                  </span>
+                  <span className="font-bold text-[#22131A]">Size</span>
                   <span className="font-bold text-[#B83B6A]">
-                    Recommended: {fitReport.recommendedSize} (
-                    {fitReport.confidencePct}% Match)
+                    Recommended: {fitReport.recommendedSize}
                   </span>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-1.5">
                   {sizeKeys.map((sz) => {
                     const isSelected = activeSize === sz;
                     const isRec = fitReport.recommendedSize === sz;
@@ -707,7 +495,7 @@ export function MotionSitesProductShowroom({
                         key={sz}
                         type="button"
                         onClick={() => setSelectedSize(sz)}
-                        className={`relative px-4 py-2 rounded-2xl text-xs font-extrabold border transition cursor-pointer min-w-[54px] ${
+                        className={`relative px-3 py-2 rounded-2xl text-xs font-extrabold border transition cursor-pointer min-w-[44px] ${
                           isSelected
                             ? "bg-[#22131A] text-white border-[#22131A] shadow-sm"
                             : "bg-white text-[#22131A] border-[#ECD7E1] hover:border-[#B83B6A]"
@@ -731,13 +519,13 @@ export function MotionSitesProductShowroom({
                 </div>
               </div>
 
-              {/* Primary Purchase & 3D Closet CTAs */}
+              {/* Primary Purchase CTAs */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                 <button
                   type="button"
                   id="gwo-pdp-buy-now-btn"
                   onClick={(ev) => handleAddSingle(true, ev.currentTarget)}
-                  className="py-3 px-4 rounded-full bg-gradient-to-r from-[#B83B6A] to-[#91244E] hover:brightness-105 text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-[0_6px_18px_rgba(184,59,106,0.28)] cursor-pointer transition"
+                  className="py-3.5 px-4 rounded-full bg-gradient-to-r from-[#B83B6A] to-[#91244E] hover:brightness-105 text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 shadow-[0_6px_18px_rgba(184,59,106,0.28)] cursor-pointer transition"
                 >
                   Buy Size {activeSize} • ${product.price}
                 </button>
@@ -745,27 +533,10 @@ export function MotionSitesProductShowroom({
                   type="button"
                   id="gwo-pdp-add-bag-btn"
                   onClick={(ev) => handleAddSingle(false, ev.currentTarget)}
-                  className="py-3 px-4 rounded-full bg-[#22131A] hover:bg-[#381F2B] text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer transition"
+                  className="py-3.5 px-4 rounded-full bg-[#22131A] hover:bg-[#381F2B] text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer transition"
                 >
                   <ShoppingBag className="w-3.5 h-3.5 text-[#F6B8D0]" /> Add to
                   Bag
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <Link
-                  href={`/?try=${encodeURIComponent(product.id)}`}
-                  className="flex-1 py-2 px-3 rounded-full bg-[#FCECF3] hover:bg-[#F8DCE8] border border-[#F0C5D7] text-[#962953] text-xs font-bold inline-flex items-center justify-center gap-1.5"
-                >
-                  <Layers className="w-3.5 h-3.5" /> Mix &amp; Match in 3D Closet
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setAvatarModalOpen(true)}
-                  className="py-2 px-3.5 rounded-full bg-[#F8EAF0] hover:bg-[#F3DCE7] text-[#22131A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <ScanLine className="w-3.5 h-3.5 text-[#B83B6A]" /> Edit Body
-                  Scan
                 </button>
               </div>
             </div>
@@ -1200,12 +971,17 @@ export function MotionSitesProductShowroom({
                 .map((id) => byId.get(id))
                 .filter((p): p is Product => Boolean(p));
               const sumPrice = outfitProds.reduce((s, p) => s + p.price, 0);
-              const isPreviewing = previewOutfitKey === outfit.key;
 
               const handleTryLook = () => {
-                setStageView("avatar_3d");
-                setPreviewOutfitKey(isPreviewing ? null : outfit.key);
-                window.scrollTo({ top: 0, behavior: "smooth" });
+                openAvatar360({
+                  title: outfit.title,
+                  primaryProduct: product,
+                  companionProducts: outfitProds.filter(
+                    (p) => p.id !== product.id
+                  ),
+                  avatarFrontUrl: outfit.frontAvatarUrl,
+                  avatarBackUrl: outfit.backAvatarUrl,
+                });
               };
 
               const handleBuyBundle = (openCheckoutImmediately: boolean) => {
@@ -1247,18 +1023,14 @@ export function MotionSitesProductShowroom({
                 <article
                   key={outfit.key}
                   data-pdp-outfit-bundle="true"
-                  className={`rounded-[24px] bg-white border p-3.5 sm:p-4 flex items-stretch gap-3.5 transition shadow-[0_8px_24px_rgba(150,41,83,0.05)] ${
-                    isPreviewing
-                      ? "border-[#B83B6A] ring-2 ring-[#B83B6A]/20"
-                      : "border-[#ECD7E1]"
-                  }`}
+                  className="rounded-[24px] bg-white border border-[#ECD7E1] p-3.5 sm:p-4 flex items-stretch gap-3.5 transition shadow-[0_8px_24px_rgba(150,41,83,0.05)]"
                 >
                   {/* Left: Lifelike Avatar Wearing the Complete Full Outfit Bundle */}
                   <OutfitBundleAvatarPreview
                     outfit={outfit}
                     outfitProducts={outfitProds}
                     faceOvalDataUrl={customAvatar?.faceOvalDataUrl}
-                    isPreviewing={isPreviewing}
+                    isPreviewing={false}
                     onTryLook={handleTryLook}
                   />
 
@@ -1316,21 +1088,9 @@ export function MotionSitesProductShowroom({
                       <button
                         type="button"
                         onClick={handleTryLook}
-                        className={`py-2 px-3 rounded-full text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition whitespace-nowrap ${
-                          isPreviewing
-                            ? "bg-[#22131A] text-white"
-                            : "bg-[#FCECF3] hover:bg-[#F8DCE8] text-[#962953]"
-                        }`}
+                        className="py-2 px-3 rounded-full bg-[#FCECF3] hover:bg-[#F8DCE8] text-[#962953] text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition whitespace-nowrap"
                       >
-                        {isPreviewing ? (
-                          <>
-                            <Check className="w-3 h-3" /> Wearing
-                          </>
-                        ) : (
-                          <>
-                            <Rotate3d className="w-3 h-3" /> Try 3D
-                          </>
-                        )}
+                        <Rotate3d className="w-3 h-3" /> Try 3D
                       </button>
                     </div>
                   </div>
