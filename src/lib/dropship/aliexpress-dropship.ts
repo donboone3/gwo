@@ -602,9 +602,9 @@ const RAW_TOP_LINE_SUPPLIER_SEEDS: RawSupplierSeed[] = [
     occasions: ["Party", "Birthday", "Date Night", "Cocktail"],
     vibes: ["Siren Glam", "Coquette Romantic", "Going Out"],
     descriptionSummary:
-      "Structured boned crepe corset mini dress with rounded square neckline, tapered shoulder straps, lace-up back, and dropped-waist draped cowl-pleat mini skirt.",
+      "Structured boned crepe corset mini dress with rounded square neckline, tapered shoulder straps, concealed center-back zip, and dropped-waist draped cowl-pleat mini skirt.",
     fitNotes: [
-      "Lace-up corset back & adjustable straps customize bust lift",
+      "Internal spiral boning & concealed center-back zip hold clean sculpted fit",
       "Calibrated CN→US Sizing: Order CN Tag M for US Size S (27\" natural waist)",
       "22.8\" petite-friendly mini hem elongates legs on a 5'2\" frame",
     ],
@@ -612,7 +612,7 @@ const RAW_TOP_LINE_SUPPLIER_SEEDS: RawSupplierSeed[] = [
     stretchLevel: "rigid",
     cutType: "fitted",
     hemLanding: "mini",
-    hasAdjustableBack: true,
+    hasAdjustableBack: false,
   },
   {
     id: "prod-ae-vintage-wide-denim",
@@ -1064,11 +1064,11 @@ const RAW_TOP_LINE_SUPPLIER_SEEDS: RawSupplierSeed[] = [
     ordersCount: 2940,
     qualityTier: "Top 1% Gold Boutique",
     estDeliveryDays: 6,
-    imageFile: `${ASSET_BASE}/models/dropship/ds_cobalt_draped_mini.webp`,
+    imageFile: `${ASSET_BASE}/models/dropship/ds_cobalt_draped_mini.webp?v=prod3`,
     occasions: ["Party", "Cocktail", "Birthday", "Date Night"],
     vibes: ["Siren Glam", "Going Out", "Model Off-Duty"],
     descriptionSummary:
-      "Electric midnight-cobalt heavy satin cocktail mini dress featuring an asymmetric cowl bodice, internal waist corsetry, and ruched wrap tulip skirt.",
+      "Electric midnight-cobalt heavy satin cocktail mini dress featuring a sleeveless draped cowl bodice, ruched waist corsetry, and asymmetric wrap tulip skirt.",
     fitNotes: [
       "Ruched asymmetric waist flatters midsection & sculpts hourglass curve",
       "Calibrated CN→US Sizing: CN Tag M = US Size S",
@@ -1599,16 +1599,16 @@ const RAW_TOP_LINE_SUPPLIER_SEEDS: RawSupplierSeed[] = [
     occasions: ["Birthday / Glam", "Date Night", "Party", "Wedding Guest"],
     vibes: ["Coquette Romantic", "Siren Glam"],
     descriptionSummary:
-      "Romantic rosewood-blush corset mini dress combining an internally boned bodice with asymmetric sarong-style hip draping.",
+      "Romantic rosewood-blush corset mini dress combining an internally boned bodice, concealed center-back zip, and asymmetric sarong-style hip draping.",
     fitNotes: [
-      "Structured bodice supports bust; ruched skirt forgives across lower hip",
+      "Structured bodice & concealed back zip support bust; ruched skirt flatters lower hip",
       "32.5\" petite-friendly mini length hits mid-thigh on 5'2\"–5'6\" frames",
     ],
     fabricComposition: "92% Stretch Crepe-Satin, 8% Elastane • Full Stretch Lining",
     stretchLevel: "medium",
     cutType: "body-hugging",
     hemLanding: "mini",
-    hasAdjustableBack: true,
+    hasAdjustableBack: false,
   },
   {
     id: "prod-ae-noir-tuxedo-blazer-dress",

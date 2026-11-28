@@ -216,13 +216,27 @@ function isProductOnlyImageSignal(alt: string, url: string): boolean {
   );
 }
 
+function isBackAngleSignal(alt: string, url: string): boolean {
+  const s = `${alt} ${url}`.toLowerCase();
+  return /\b(back|rear|reverse)\b|(?:^|[-_/])(bk|back|rear|reverse)(?:[-_.\d]|$)/i.test(
+    s
+  );
+}
+
 function labelAngleFromText(alt: string, url: string, idx: number): string {
   const s = `${alt} ${url}`.toLowerCase();
-  if (isProductOnlyImageSignal(alt, url)) return "Flat-Lay Cut";
-  if (/back view|-bk\b|_back|rear/.test(s)) return "Model Back";
-  if (/side view|-sd\b|_side|profile/.test(s)) return "Model Side";
+  const isFlat = isProductOnlyImageSignal(alt, url);
+  const isBack = isBackAngleSignal(alt, url);
+  if (isFlat && isBack) return "Product Back";
+  if (isFlat) return "Flat-Lay Cut";
+  if (isBack) return "Model Back";
+  if (/\b(side|profile)\b|(?:^|[-_/])(sd|side|profile)(?:[-_.\d]|$)/i.test(s)) {
+    return "Model Side";
+  }
   if (/detail|close[\s-]?up|fabric|zoom/.test(s)) return "Fabric Detail";
-  if (/front view|-fr\b|_front/.test(s) || idx === 0) return "Product Front";
+  if (/\bfront\b|(?:^|[-_/])(fr|front|main)(?:[-_.\d]|$)/i.test(s) || idx === 0) {
+    return "Product Front";
+  }
   return `Angle ${idx + 1}`;
 }
 
@@ -288,21 +302,40 @@ export function extractProductGalleryAngles(
   scored.sort((a, b) => b.score - a.score);
 
   const seenBase = new Set<string>();
-  const angles: ProductGalleryAngle[] = [];
+  const allValid: ProductGalleryAngle[] = [];
 
   for (const item of scored) {
-    if (item.score < -10 && angles.length > 0) break;
+    if (item.score < -10 && allValid.length > 0) break;
     if (seenBase.has(item.baseKey)) continue;
     seenBase.add(item.baseKey);
 
     const safeUrl = getSafeClothingImageUrl(item.url, 960);
     if (!safeUrl) continue;
 
-    angles.push({
+    allValid.push({
       url: safeUrl,
-      label: labelAngleFromText(item.alt, item.url, angles.length),
+      label: labelAngleFromText(item.alt, item.url, allValid.length),
     });
+  }
+
+  // Ensure index 0 is ALWAYS a Front / Flat-Lay shot (never a Back shot!), while pinning any Back shot into top 5!
+  const firstFront =
+    allValid.find((g) => !/back/i.test(g.label)) || allValid[0];
+  if (!firstFront) return [];
+
+  const bestBack =
+    allValid.find((g) => g.label === "Product Back") ||
+    allValid.find((g) => g.label === "Model Back");
+
+  const angles: ProductGalleryAngle[] = [firstFront];
+  if (bestBack && bestBack.url !== firstFront.url) {
+    angles.push(bestBack);
+  }
+  for (const g of allValid) {
     if (angles.length >= 5) break;
+    if (!angles.some((a) => a.url === g.url)) {
+      angles.push(g);
+    }
   }
 
   return angles;
@@ -907,25 +940,20 @@ export function parseShopifyJsonProduct(
   );
 
   const rawImages = sp.images || [];
-  // Sort raw Shopify images so flat-lay / ghost-mannequin / product-only shots come FIRST!
+  // Sort raw Shopify images so flat-lay / ghost-mannequin shots AND verified back shots are never truncated!
   const sortedRawImages = [...rawImages].sort((a, b) => {
-    const aProd = isProductOnlyImageSignal(
-      String(a?.alt || ""),
-      String(a?.src || "")
-    )
-      ? 1
-      : 0;
-    const bProd = isProductOnlyImageSignal(
-      String(b?.alt || ""),
-      String(b?.src || "")
-    )
-      ? 1
-      : 0;
-    return bProd - aProd;
+    const scoreImg = (im?: RawShopifyImage) => {
+      const alt = String(im?.alt || "");
+      const src = String(im?.src || "");
+      if (isProductOnlyImageSignal(alt, src)) return 3;
+      if (isBackAngleSignal(alt, src)) return 2;
+      return 0;
+    };
+    return scoreImg(b) - scoreImg(a);
   });
 
   const galleryAngles: ProductGalleryAngle[] = sortedRawImages
-    .slice(0, 5)
+    .slice(0, 6)
     .map((img, idx) => {
       const safe = getSafeClothingImageUrl(String(img?.src || ""), 880);
       if (!safe) return null;

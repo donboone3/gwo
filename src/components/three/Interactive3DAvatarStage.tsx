@@ -785,7 +785,7 @@ export function Interactive3DAvatarStage({
     const paintCanonicalAngle = (angle: "front" | "back") => {
       if (cancelled || typeof turntableSpec.lookIdx !== "number") return;
       const idx = turntableSpec.lookIdx;
-      const url = `${basePrefix}/models/runway_ai/ae_outfit_${idx}_${angle}.webp?v=rw4k3`;
+      const url = `${basePrefix}/models/runway_ai/ae_outfit_${idx}_${angle}.webp?v=rw4k6`;
       const im = getCachedOrLoadImage(url, () => {
         if (!cancelled) paintCanonicalAngle(angle);
       });

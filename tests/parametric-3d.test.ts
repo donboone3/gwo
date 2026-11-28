@@ -55,7 +55,7 @@ describe("3D Parametric Body & Garment Fit Engine + Direct Shopify JSON Parser",
       product: crimsonDress,
       selectedSize: "S",
     });
-    expect(sceneS.hasCorsetBack).toBe(true);
+    expect(sceneS.hasCorsetBack).toBe(false); // Crimson dress has concealed center-back zip, not lace-up back!
     expect(sceneS.quads.length).toBeGreaterThan(800);
     expect(sceneS.storeModelRelativeHemYInches).toBeDefined();
     expect(sceneS.customerHemYInches).toBeLessThan(

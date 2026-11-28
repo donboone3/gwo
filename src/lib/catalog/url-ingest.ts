@@ -181,6 +181,73 @@ function formatBrandFromDomain(hostname: string, rawVendor?: string): string {
   return clean.charAt(0).toUpperCase() + clean.slice(1);
 }
 
+export function classifyGalleryAngleLabel(
+  alt: string,
+  url: string,
+  idx: number
+): string {
+  const s = `${alt} ${url}`.toLowerCase();
+  const isFlat =
+    !/on[\s_-]?a?[\s_-]?model|lookbook|lifestyle/.test(s) &&
+    /flat|-flt\b|_flt\b|laydown|packshot|ghost|mannequin|isolated|product[\s_-]?only|still[\s_-]?life|_prod\b|-prod\b|cutout|white[\s_-]?bg/.test(
+      s
+    );
+  const isBack =
+    /\b(back|rear|reverse)\b|(?:^|[-_/])(bk|back|rear|reverse)(?:[-_.\d]|$)/i.test(
+      s
+    );
+  if (isFlat && isBack) return "Product Back";
+  if (isFlat) return "Flat-Lay Cut";
+  if (isBack) return "Model Back";
+  if (/\b(side|profile)\b|(?:^|[-_/])(sd|side|profile)(?:[-_.\d]|$)/i.test(s)) {
+    return "Model Side";
+  }
+  if (/detail|close[\s-]?up|fabric|zoom/.test(s)) return "Fabric Detail";
+  if (/\bfront\b|(?:^|[-_/])(fr|front|main)(?:[-_.\d]|$)/i.test(s) || idx === 0) {
+    return "Product Front";
+  }
+  return `Product Angle ${idx + 1}`;
+}
+
+export function selectGalleryPreservingFrontAndBack(
+  items: Array<{ alt: string; url: string }>,
+  maxCount = 5
+): ProductGalleryAngle[] {
+  const deduped: ProductGalleryAngle[] = [];
+  const seenBase = new Set<string>();
+  for (const item of items) {
+    if (!item.url) continue;
+    const up = upgradeCdnImageResolution(item.url);
+    const baseKey = up.split("?")[0].replace(/_\d+x\d*\./, ".");
+    if (seenBase.has(baseKey)) continue;
+    seenBase.add(baseKey);
+    deduped.push({
+      url: up,
+      label: classifyGalleryAngleLabel(item.alt, up, deduped.length),
+    });
+  }
+  if (deduped.length <= maxCount) return deduped;
+
+  // Guarantee both Front (preferring Flat-Lay Cut) and Back (preferring Product Back / Model Back) survive slicing!
+  const bestFront =
+    deduped.find((g) => g.label === "Flat-Lay Cut") || deduped[0];
+  const bestBack =
+    deduped.find((g) => g.label === "Product Back") ||
+    deduped.find((g) => g.label === "Model Back");
+
+  const pinned: ProductGalleryAngle[] = [bestFront];
+  if (bestBack && bestBack.url !== bestFront.url) {
+    pinned.push(bestBack);
+  }
+  for (const g of deduped) {
+    if (pinned.length >= maxCount) break;
+    if (!pinned.some((p) => p.url === g.url)) {
+      pinned.push(g);
+    }
+  }
+  return pinned;
+}
+
 export function parseProductFromHtml(
   html: string,
   canonicalUrl: string
@@ -205,6 +272,7 @@ export function parseProductFromHtml(
   );
   let brand = formatBrandFromDomain(storeDomain);
   let inStock = true;
+  const ldJsonImages: Array<{ alt: string; url: string }> = [];
 
   // Inspect Schema.org Product JSON-LD blocks
   $('script[type="application/ld+json"]').each((_, el) => {
@@ -233,13 +301,19 @@ export function parseProductFromHtml(
                 : node.brand.name || brand;
           }
           if (node.image) {
-            imageUrl = Array.isArray(node.image)
-              ? typeof node.image[0] === "string"
-                ? node.image[0]
-                : node.image[0]?.url
-              : typeof node.image === "string"
-              ? node.image
-              : node.image?.url;
+            const rawImgs = Array.isArray(node.image) ? node.image : [node.image];
+            for (const entry of rawImgs) {
+              const u = typeof entry === "string" ? entry : entry?.url;
+              if (typeof u === "string" && u.startsWith("http")) {
+                ldJsonImages.push({
+                  alt: String(entry?.caption || entry?.name || ""),
+                  url: u,
+                });
+              }
+            }
+            if (!imageUrl && ldJsonImages[0]?.url) {
+              imageUrl = ldJsonImages[0].url;
+            }
           }
           const offer = Array.isArray(node.offers)
             ? node.offers[0]
@@ -297,9 +371,36 @@ export function parseProductFromHtml(
     .text()
     .replace(/\s+/g, " ")
     .slice(0, 6000);
-  const galleryImages: ProductGalleryAngle[] | undefined = imageUrl
-    ? [{ url: upgradeCdnImageResolution(imageUrl), label: "Model Front" }]
-    : undefined;
+  // Collect PDP gallery <img> tags (including explicit back/side views) alongside JSON-LD & og:image
+  const htmlCandidates: Array<{ alt: string; url: string }> = [];
+  if (imageUrl) {
+    htmlCandidates.push({ alt: "Product Front", url: imageUrl });
+  }
+  htmlCandidates.push(...ldJsonImages);
+  $("main img, article img, [class*='product'] img, [class*='gallery'] img").each(
+    (_, el) => {
+      const src =
+        $(el).attr("src") ||
+        $(el).attr("data-src") ||
+        $(el).attr("srcset")?.split(",")[0]?.trim()?.split(/\s+/)[0];
+      const alt = $(el).attr("alt") || "";
+      if (
+        src &&
+        src.startsWith("http") &&
+        !/favicon|logo|\.svg|\.ico|100x100|50x50|avatar|review/i.test(
+          `${src} ${alt}`
+        )
+      ) {
+        htmlCandidates.push({ alt, url: src });
+      }
+    }
+  );
+  const parsedGallery = selectGalleryPreservingFrontAndBack(htmlCandidates, 6);
+  const galleryImages: ProductGalleryAngle[] | undefined =
+    parsedGallery.length > 0 ? parsedGallery : undefined;
+  if (parsedGallery[0]?.url) {
+    imageUrl = parsedGallery[0].url;
+  }
   const { fitMetadata, calibratedChart } = extractProductFitProfile({
     rawText: `${metaDesc}\n${bodySnippet}`,
     title,
@@ -384,15 +485,13 @@ async function extractLiveProduct(
               .slice(0, 12000);
           }
           const shopifyGallery: ProductGalleryAngle[] = Array.isArray(p.images)
-            ? p.images.slice(0, 5).map((im: { src?: string }, idx: number) => ({
-                url: upgradeCdnImageResolution(String(im?.src || "")),
-                label:
-                  idx === 0
-                    ? "Model Front"
-                    : idx === 1
-                    ? "Lace-Up / Back"
-                    : `Model Angle ${idx + 1}`,
-              }))
+            ? selectGalleryPreservingFrontAndBack(
+                p.images.map((im: { src?: string; alt?: string | null }) => ({
+                  alt: String(im?.alt || ""),
+                  url: String(im?.src || ""),
+                })),
+                6
+              )
             : [];
           const { fitMetadata, calibratedChart } = extractProductFitProfile({
             rawText: `${bodyPlain}\n${Array.isArray(p.tags) ? p.tags.join(", ") : p.tags || ""}\n${extraHtmlText}`,

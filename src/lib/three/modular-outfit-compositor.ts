@@ -5,7 +5,44 @@ import {
 } from "./avatar-ready-pipeline";
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || "";
-export const LAYER_VER = "mod33";
+export const LAYER_VER = "mod37";
+
+const ISOLATED_CUSTOM_URL_MEMO = new Map<string, string>();
+
+/**
+ * Resolves the exact Front or Back image URL for an imported/custom product,
+ * inspecting `fitMetadata.galleryImages` so 180° Back renders the garment's real Back photo!
+ */
+export function resolveExactProductAngleUrl(
+  product: Product,
+  angle: AvatarViewAngle
+): string {
+  const gallery = product.fitMetadata?.galleryImages || [];
+  if (angle === "back") {
+    const exactBack =
+      gallery.find((g) => /product back|flat.*back/i.test(g.label)) ||
+      gallery.find(
+        (g) =>
+          /\b(back|rear|reverse)\b|(?:^|[-_/])(bk|back|rear|reverse)(?:[-_.\d]|$)/i.test(
+            `${g.label} ${g.url}`
+          ) && !/lace-up \/ back/i.test(g.label)
+      );
+    if (exactBack?.url) return exactBack.url;
+  } else if (angle === "side") {
+    const exactSide = gallery.find((g) =>
+      /\b(side|profile)\b|(?:^|[-_/])(sd|side|profile)(?:[-_.\d]|$)/i.test(
+        `${g.label} ${g.url}`
+      )
+    );
+    if (exactSide?.url) return exactSide.url;
+  } else {
+    const exactFront =
+      gallery.find((g) => /flat-lay cut/i.test(g.label)) ||
+      gallery.find((g) => /front/i.test(g.label));
+    if (exactFront?.url) return exactFront.url;
+  }
+  return product.imageUrl || gallery[0]?.url || "";
+}
 
 export type AvatarViewAngle = "front" | "side" | "back";
 
@@ -526,8 +563,9 @@ export function composeModularOutfitToCanvas(params: {
     const dm = MOD_DRESS_SLUG[dressProd.id];
     if (dm) {
       orderedUrls.push(modUrl(`${dm.slug}_${sfx}`));
-    } else if (dressProd.imageUrl) {
-      customOverlays.push({ product: dressProd, cleanUrl: dressProd.imageUrl });
+    } else {
+      const exactUrl = resolveExactProductAngleUrl(dressProd, angle);
+      if (exactUrl) customOverlays.push({ product: dressProd, cleanUrl: exactUrl });
     }
   } else {
     const tm = topProd ? MOD_TOP_SLUG[topProd.id] : undefined;
@@ -535,21 +573,24 @@ export function composeModularOutfitToCanvas(params: {
 
     if (!topOverWaist && !(angle === "back" && outerProd)) {
       if (tm) orderedUrls.push(modUrl(`${tm.slug}_${sfx}`));
-      else if (topProd?.imageUrl) {
-        customOverlays.push({ product: topProd, cleanUrl: topProd.imageUrl });
+      else if (topProd) {
+        const exactUrl = resolveExactProductAngleUrl(topProd, angle);
+        if (exactUrl) customOverlays.push({ product: topProd, cleanUrl: exactUrl });
       }
     }
 
     if (botMeta) {
       orderedUrls.push(modUrl(`${botMeta.slug}_${sfx}`));
-    } else if (botProd?.imageUrl) {
-      customOverlays.push({ product: botProd, cleanUrl: botProd.imageUrl });
+    } else if (botProd) {
+      const exactUrl = resolveExactProductAngleUrl(botProd, angle);
+      if (exactUrl) customOverlays.push({ product: botProd, cleanUrl: exactUrl });
     }
 
     if (topOverWaist && !(angle === "back" && outerProd)) {
       if (tm) orderedUrls.push(modUrl(`${tm.slug}_${sfx}`));
-      else if (topProd?.imageUrl) {
-        customOverlays.push({ product: topProd, cleanUrl: topProd.imageUrl });
+      else if (topProd) {
+        const exactUrl = resolveExactProductAngleUrl(topProd, angle);
+        if (exactUrl) customOverlays.push({ product: topProd, cleanUrl: exactUrl });
       }
     }
   }
@@ -557,12 +598,13 @@ export function composeModularOutfitToCanvas(params: {
   // If bare legs / mini skirt / shorts / dress, draw shoes AFTER dress/bottom so boots/straps sit cleanly on legs!
   if (!coversShins && shoeSlug) {
     orderedUrls.push(modUrl(`${shoeSlug}_${sfx}`));
-  } else if (shoeProd && !MOD_SHOE_SLUG[shoeProd.id] && shoeProd.imageUrl) {
-    customOverlays.push({ product: shoeProd, cleanUrl: shoeProd.imageUrl });
+  } else if (shoeProd && !MOD_SHOE_SLUG[shoeProd.id]) {
+    const exactUrl = resolveExactProductAngleUrl(shoeProd, angle);
+    if (exactUrl) customOverlays.push({ product: shoeProd, cleanUrl: exactUrl });
   }
 
   // Cascade natural studio hair locks over sleeveless/strapless tops and over the back collar of jackets!
-  if ((!dressProd && !outerProd) || (outerProd && angle === "back")) {
+  if ((!dressProd && !outerProd) || (outerProd && angle === "back") || (dressProd && !MOD_DRESS_SLUG[dressProd.id])) {
     orderedUrls.push(modUrl(`hair_over_${sfx}`));
   }
 
@@ -571,8 +613,9 @@ export function composeModularOutfitToCanvas(params: {
     const beltSlug = MOD_BELT_SLUG[beltProd.id];
     if (beltSlug) {
       orderedUrls.push(modUrl(`${beltSlug}_${sfx}`));
-    } else if (beltProd.imageUrl) {
-      customOverlays.push({ product: beltProd, cleanUrl: beltProd.imageUrl });
+    } else {
+      const exactUrl = resolveExactProductAngleUrl(beltProd, angle);
+      if (exactUrl) customOverlays.push({ product: beltProd, cleanUrl: exactUrl });
     }
   }
 
@@ -581,8 +624,9 @@ export function composeModularOutfitToCanvas(params: {
     const om = MOD_OUTER_SLUG[outerProd.id];
     if (om) {
       orderedUrls.push(modUrl(`${om.slug}_${sfx}`));
-    } else if (outerProd.imageUrl) {
-      customOverlays.push({ product: outerProd, cleanUrl: outerProd.imageUrl });
+    } else {
+      const exactUrl = resolveExactProductAngleUrl(outerProd, angle);
+      if (exactUrl) customOverlays.push({ product: outerProd, cleanUrl: exactUrl });
     }
   }
 
@@ -591,8 +635,9 @@ export function composeModularOutfitToCanvas(params: {
     const bagSlug = MOD_BAG_SLUG[bagProd.id];
     if (bagSlug) {
       orderedUrls.push(modUrl(`${bagSlug}_${sfx}`));
-    } else if (bagProd.imageUrl) {
-      customOverlays.push({ product: bagProd, cleanUrl: bagProd.imageUrl });
+    } else {
+      const exactUrl = resolveExactProductAngleUrl(bagProd, angle);
+      if (exactUrl) customOverlays.push({ product: bagProd, cleanUrl: exactUrl });
     }
   }
 
@@ -609,16 +654,19 @@ export function composeModularOutfitToCanvas(params: {
     }
   }
 
-  // Also resolve any custom imported/uploaded garment images (with client RGBA background isolation)
+  // Also resolve any custom imported/uploaded garment images (using RGBA background-isolated cutout!)
   const decodedCustom: Array<{ product: Product; img: HTMLImageElement }> = [];
   for (const co of customOverlays) {
-    void isolateProductBackgroundClient(co.cleanUrl).then((isolated) => {
-      if (isolated !== co.cleanUrl) {
-        getCachedOrLoadImage(isolated, onAssetReady);
-      }
-    });
-    const im = getCachedOrLoadImage(co.cleanUrl, onAssetReady);
-    if (!im && !FAILED_URLS.has(co.cleanUrl)) {
+    const isolatedMemo = ISOLATED_CUSTOM_URL_MEMO.get(co.cleanUrl);
+    if (!isolatedMemo) {
+      void isolateProductBackgroundClient(co.cleanUrl).then((isolated) => {
+        ISOLATED_CUSTOM_URL_MEMO.set(co.cleanUrl, isolated || co.cleanUrl);
+        getCachedOrLoadImage(isolated || co.cleanUrl, onAssetReady);
+      });
+    }
+    const targetUrl = isolatedMemo || co.cleanUrl;
+    const im = getCachedOrLoadImage(targetUrl, onAssetReady);
+    if (!im && !FAILED_URLS.has(targetUrl)) {
       anyPending = true;
     } else if (im) {
       decodedCustom.push({ product: co.product, img: im });
@@ -647,7 +695,7 @@ export function composeModularOutfitToCanvas(params: {
     if (i === 0) {
       // Base character layer: strip cream shapewear under garments and clear base pointed pumps below ankle!
       ctx.drawImage(ly, 0, 0, 900, 1355);
-      if (dressProd) {
+      if (dressProd && MOD_DRESS_SLUG[dressProd.id]) {
         ctx.clearRect(0, 0, 900, 915);
       } else {
         // Strip base cream bandeau & shapewear shorts (y=305..776, x=335..565) while keeping warm tan skin 100% intact!

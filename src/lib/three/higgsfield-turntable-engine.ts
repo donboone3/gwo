@@ -20,7 +20,7 @@ import {
 } from "./avatar-ready-pipeline";
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || "";
-export const TURNTABLE_VER = "hf360v10";
+export const TURNTABLE_VER = "hf360v12";
 export const NUM_TURNTABLE_FRAMES = 72;
 
 export const ATLAS_COLS = 9;
@@ -335,7 +335,16 @@ const SINGLE_SKU_TURNTABLE_MAP: Record<
   "prod-ae-silver-metallic-shoulder-bag": { lookIdx: 12 },
   "prod-ae-burgundy-leather-trench": { lookIdx: 13 },
   "prod-ae-burgundy-patent-heels": { lookIdx: 15 },
-  "prod-ae-butter-lace-slip-midi": { lookIdx: 14 },
+  "prod-ae-butter-lace-slip-midi": {
+    lookIdx: 2,
+    shift: {
+      targetHex: "#F1E5C6",
+      nativeHex: "#1F5441",
+      hasExplicitColorName: true,
+      sourceMask: "emerald_green",
+      yRange: [0.20, 0.78],
+    },
+  },
   "prod-ae-cream-cropped-fur-jacket": { lookIdx: 14 },
   "prod-ae-butter-silk-cami": { lookIdx: 15 },
   "prod-ae-espresso-tailored-shorts": { lookIdx: 15 },
@@ -910,12 +919,24 @@ function synthesizeUniversalHiggsfieldSpec(
   }
 
   const urls = turntableUrlsForIndex(lookIdx);
+  const hasImportedOverlay = effectiveProducts.some(
+    (p) => !SINGLE_SKU_TURNTABLE_MAP[p.id] && Boolean(p.imageUrl)
+  );
+  const hasUserBag = primaryFocusProducts.some(
+    (p) => classifyWearableSlotAndAnchors(p).slot === "bag"
+  );
+  const customProdSig = hasImportedOverlay
+    ? `:imp:${effectiveProducts.map((p) => p.id).join("+")}`
+    : "";
+
   if (shifts.length === 0) {
     return {
-      cacheKey: `hf:${lookIdx}|sk:${skinToneTargetHex || "def"}`,
+      cacheKey: `hf:${lookIdx}${customProdSig}|sk:${skinToneTargetHex || "def"}`,
       kind: "higgsfield_mp4",
       lookIdx,
       ...urls,
+      isCustomMix: hasImportedOverlay || undefined,
+      hasBagEquipped: hasUserBag,
       skinToneTargetHex,
       products: effectiveProducts,
     };
@@ -929,12 +950,14 @@ function synthesizeUniversalHiggsfieldSpec(
     .join("|");
 
   return {
-    cacheKey: `hf:${lookIdx}:univ:${shiftSig}|sk:${skinToneTargetHex || "def"}`,
+    cacheKey: `hf:${lookIdx}:univ:${shiftSig}${customProdSig}|sk:${skinToneTargetHex || "def"}`,
     kind: "higgsfield_mp4",
     lookIdx,
     ...urls,
     colorwayShift: shifts[0],
     colorwayShifts: shifts,
+    isCustomMix: hasImportedOverlay || undefined,
+    hasBagEquipped: hasUserBag,
     skinToneTargetHex,
     products: effectiveProducts,
   };
@@ -1011,6 +1034,8 @@ export function resolveTurntableSpecForOutfit(
         ...urls,
         colorwayShift: mapped.shift,
         colorwayShifts: mapped.shift ? [mapped.shift] : undefined,
+        isCustomMix: Boolean(mapped.shift) || undefined,
+        hasBagEquipped: classifyWearableSlotAndAnchors(single).slot === "bag",
         skinToneTargetHex,
         products: effectiveProducts,
       };

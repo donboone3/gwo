@@ -1,4 +1,5 @@
 import { Product } from "../types";
+import { resolveExactProductAngleUrl } from "../three/modular-outfit-compositor";
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
@@ -80,13 +81,13 @@ export function resolveLifelikeAvatarPhotos(params: {
   if (resolvedIdx !== undefined && resolvedIdx >= 0 && resolvedIdx <= 15) {
     const front =
       explicitFrontUrl ||
-      `${BASE}/models/runway_ai/ae_outfit_${resolvedIdx}_front.webp?v=rw4k3`;
+      `${BASE}/models/runway_ai/ae_outfit_${resolvedIdx}_front.webp?v=rw4k6`;
     const back =
       explicitBackUrl ||
-      `${BASE}/models/runway_ai/ae_outfit_${resolvedIdx}_back.webp?v=rw4k3`;
+      `${BASE}/models/runway_ai/ae_outfit_${resolvedIdx}_back.webp?v=rw4k6`;
     const side =
       explicitSideUrl ||
-      `${BASE}/models/runway_ai/ae_outfit_${resolvedIdx}_side.webp?v=rw4k3`;
+      `${BASE}/models/runway_ai/ae_outfit_${resolvedIdx}_side.webp?v=rw4k6`;
     return {
       frontUrl: front,
       backUrl: back,
@@ -99,7 +100,7 @@ export function resolveLifelikeAvatarPhotos(params: {
   // 2. Explicit overrides
   if (explicitFrontUrl) {
     const back =
-      explicitBackUrl || `${BASE}/models/runway_ai/ae_outfit_0_back.webp?v=rw4k3`;
+      explicitBackUrl || `${BASE}/models/runway_ai/ae_outfit_0_back.webp?v=rw4k6`;
     return {
       frontUrl: explicitFrontUrl,
       backUrl: back,
@@ -109,7 +110,30 @@ export function resolveLifelikeAvatarPhotos(params: {
     };
   }
 
-  // 3. Category & color match fallback onto our 10 AliExpress lifelike avatar renders
+  // 2b. Imported external store item: use its EXACT real Front & Back gallery images!
+  if (product?.imageUrl && !(product.id in PRODUCT_TO_RUNWAY_OUTFIT_IDX)) {
+    const exactFront = resolveExactProductAngleUrl(product, "front");
+    const exactBack = resolveExactProductAngleUrl(product, "back");
+    const exactSide = resolveExactProductAngleUrl(product, "side");
+    return {
+      frontUrl: exactFront,
+      backUrl: exactBack,
+      sideUrl: exactSide,
+      spinFrames: [
+        exactFront,
+        exactFront,
+        exactSide,
+        exactBack,
+        exactBack,
+        exactBack,
+        exactSide,
+        exactFront,
+      ],
+      outfitLabel: product.title,
+    };
+  }
+
+  // 3. Category & color match fallback onto our AliExpress lifelike avatar renders
   const text = `${product?.title || ""} ${product?.colorName || ""} ${
     product?.category || ""
   } ${product?.silhouette || ""}`.toLowerCase();
@@ -124,9 +148,9 @@ export function resolveLifelikeAvatarPhotos(params: {
   else if (/linen|cardigan|oat/.test(text)) fallbackIdx = 5;
   else if (/ivory|tweed|boucle|pleat/.test(text)) fallbackIdx = 1;
 
-  const front = `${BASE}/models/runway_ai/ae_outfit_${fallbackIdx}_front.webp?v=rw4k3`;
-  const back = `${BASE}/models/runway_ai/ae_outfit_${fallbackIdx}_back.webp?v=rw4k3`;
-  const side = `${BASE}/models/runway_ai/ae_outfit_${fallbackIdx}_side.webp?v=rw4k3`;
+  const front = `${BASE}/models/runway_ai/ae_outfit_${fallbackIdx}_front.webp?v=rw4k6`;
+  const back = `${BASE}/models/runway_ai/ae_outfit_${fallbackIdx}_back.webp?v=rw4k6`;
+  const side = `${BASE}/models/runway_ai/ae_outfit_${fallbackIdx}_side.webp?v=rw4k6`;
   return {
     frontUrl: front,
     backUrl: back,

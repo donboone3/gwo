@@ -7,6 +7,11 @@ import {
   getSafeClothingImageUrl,
 } from "../src/lib/catalog/client-url-scraper";
 import { extractProductFitProfile } from "../src/lib/catalog/fit-intelligence";
+import {
+  classifyGalleryAngleLabel,
+  selectGalleryPreservingFrontAndBack,
+} from "../src/lib/catalog/url-ingest";
+import { resolveExactProductAngleUrl } from "../src/lib/three/modular-outfit-compositor";
 import { INITIAL_SEED_DB } from "../src/lib/db/seed-data";
 
 describe("Scraped Product Picture, Pricing & Details Integrity", () => {
@@ -156,5 +161,48 @@ describe("Scraped Product Picture, Pricing & Details Integrity", () => {
         `${prod.id} missing fitNotes`
       ).toBeGreaterThanOrEqual(2);
     }
+  });
+
+  it("preserves exact Front and Back gallery angles during URL import and resolves back photo on 180° view", () => {
+    expect(
+      classifyGalleryAngleLabel(
+        "",
+        "https://cdn.shopify.com/s/files/1/01/products/satin-mini-2.jpg",
+        1
+      )
+    ).toBe("Product Angle 2"); // Never blindly hallucinate 'Lace-Up / Back' on index 1!
+
+    const preserved = selectGalleryPreservingFrontAndBack(
+      [
+        { alt: "Front Model", url: "https://cdn.shopify.com/s/files/1/01/products/dress-fr.jpg" },
+        { alt: "Detail 1", url: "https://cdn.shopify.com/s/files/1/01/products/dress-det1.jpg" },
+        { alt: "Lifestyle 2", url: "https://cdn.shopify.com/s/files/1/01/products/dress-life2.jpg" },
+        { alt: "Lifestyle 3", url: "https://cdn.shopify.com/s/files/1/01/products/dress-life3.jpg" },
+        { alt: "Lifestyle 4", url: "https://cdn.shopify.com/s/files/1/01/products/dress-life4.jpg" },
+        { alt: "Lifestyle 5", url: "https://cdn.shopify.com/s/files/1/01/products/dress-life5.jpg" },
+        { alt: "Back View", url: "https://cdn.shopify.com/s/files/1/01/products/dress-bk.jpg" },
+      ],
+      5
+    );
+    expect(preserved.length).toBe(5);
+    expect(preserved.some((g) => g.label === "Model Back" && g.url.includes("dress-bk.jpg"))).toBe(true);
+
+    const mockImported = {
+      ...INITIAL_SEED_DB.products[0],
+      id: "prod_url_exact_test",
+      imageUrl: "https://cdn.shopify.com/s/files/1/01/products/dress-fr.jpg",
+      fitMetadata: {
+        ...INITIAL_SEED_DB.products[0].fitMetadata!,
+        galleryImages: preserved,
+      },
+    };
+    expect(resolveExactProductAngleUrl(mockImported, "front")).toContain("dress-fr.jpg");
+    expect(resolveExactProductAngleUrl(mockImported, "back")).toContain("dress-bk.jpg");
+
+    const crimson = INITIAL_SEED_DB.products.find(
+      (p) => p.id === "prod-ae-crimson-corset-mini"
+    );
+    expect(crimson?.fitMetadata?.descriptionSummary).toContain("concealed center-back zip");
+    expect(crimson?.fitMetadata?.descriptionSummary?.toLowerCase()).not.toContain("lace-up");
   });
 });

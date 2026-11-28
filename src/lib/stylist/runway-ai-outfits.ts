@@ -217,8 +217,8 @@ export function buildAiRunwayOutfits(params: {
         aiReason: `Live 3D modular capsule synthesized onto your ${hDisplay} body scan.`,
         fitHeadline: `Exact ${hDisplay} Scan Fit (${avatar.bustInches}" B • ${avatar.waistInches}" W • ${avatar.hipsInches}" H)`,
         matchScorePct: 96 - (k % 3),
-        frontAvatarUrl: `${BASE}/models/runway_ai/ae_outfit_${k % 16}_front.webp?v=rw4k3`,
-        backAvatarUrl: `${BASE}/models/runway_ai/ae_outfit_${k % 16}_back.webp?v=rw4k3`,
+        frontAvatarUrl: `${BASE}/models/runway_ai/ae_outfit_${k % 16}_front.webp?v=rw4k6`,
+        backAvatarUrl: `${BASE}/models/runway_ai/ae_outfit_${k % 16}_back.webp?v=rw4k6`,
         isModularRemix: true,
         pieces,
         totalPriceUsd: pieces.reduce((sum, x) => sum + x.product.price, 0),
@@ -280,10 +280,10 @@ export function buildSinglePieceRunwayLineup(params: {
       matchScorePct: fit.confidencePct,
       frontAvatarUrl: matchingOutfit
         ? matchingOutfit.frontAvatarUrl
-        : `${BASE}/models/runway_ai/ae_outfit_${oIdx}_front.webp?v=rw4k3`,
+        : `${BASE}/models/runway_ai/ae_outfit_${oIdx}_front.webp?v=rw4k6`,
       backAvatarUrl: matchingOutfit
         ? matchingOutfit.backAvatarUrl
-        : `${BASE}/models/runway_ai/ae_outfit_${oIdx}_back.webp?v=rw4k3`,
+        : `${BASE}/models/runway_ai/ae_outfit_${oIdx}_back.webp?v=rw4k6`,
       isModularRemix: !matchingOutfit,
       pieces: [
         {
