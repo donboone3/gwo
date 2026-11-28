@@ -5,7 +5,7 @@ import {
 } from "./avatar-ready-pipeline";
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || "";
-export const LAYER_VER = "mod37";
+export const LAYER_VER = "mod39";
 
 const ISOLATED_CUSTOM_URL_MEMO = new Map<string, string>();
 
@@ -730,8 +730,8 @@ export function composeModularOutfitToCanvas(params: {
         // Clear all lower shins, calves & base pumps below y=765 (safely below hands at y<=755!) so trouser hems & _under_ shoes have ZERO double-shoe artifacts!
         ctx.clearRect(320, 765, 260, 590);
       } else if (shoeSlug === "shoe_meotina_boots") {
-        // Clear lower calves & base pumps inside solid boot shaft (y=1140..1355) so knee-high leather boots meet bare knees with zero gap!
-        ctx.clearRect(335, 1140, 230, 215);
+        // Clear lower calves & base pumps inside solid boot shaft (y=955..1355) so knee-high leather boots join knees seamlessly!
+        ctx.clearRect(335, 955, 230, 400);
       } else if (shoeSlug) {
         // Clear base pointed nude pumps below feathered ankle blend (y=1202..1355) so bare-leg heels/sneakers join seamlessly!
         ctx.clearRect(335, 1202, 230, 153);
