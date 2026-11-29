@@ -473,6 +473,12 @@ export async function requestLive3DGlbReconstructionClient(
     return null;
   }
   const basePrefix = process.env.NEXT_PUBLIC_BASE_PATH || "";
+  const isStaticHost =
+    typeof window !== "undefined" &&
+    (window.location.hostname.endsWith("github.io") || Boolean(basePrefix));
+  if (isStaticHost) {
+    return null;
+  }
   try {
     const res = await fetch(`${basePrefix}/api/reconstruct-3d`, {
       method: "POST",

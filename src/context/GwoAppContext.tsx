@@ -1059,6 +1059,9 @@ export function GwoProvider({ children }: { children: React.ReactNode }) {
       }
 
       const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
+      const isStaticHost =
+        typeof window !== "undefined" &&
+        (window.location.hostname.endsWith("github.io") || Boolean(base));
       let serverProduct: Product | null = null;
       let serverStatus = "newly_scraped_to_shared_db";
 
@@ -1066,6 +1069,7 @@ export function GwoProvider({ children }: { children: React.ReactNode }) {
       const [browserScraped] = await Promise.all([
         scrapeProductInBrowser(url),
         (async () => {
+          if (isStaticHost) return;
           try {
             const res = await fetch(`${base}/api/catalog/ingest`, {
               method: "POST",
@@ -1215,24 +1219,29 @@ export function GwoProvider({ children }: { children: React.ReactNode }) {
       isPublic?: boolean;
     }) => {
       const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
-      try {
-        const res = await fetch(`${base}/api/closet`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(params),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          await refreshState();
-          showToast(
-            data.bonusGranted > 0
-              ? `Added to Your Closet + unlocked +${data.bonusGranted} Free HD Try-Ons!`
-              : "Saved to Your Closet!"
-          );
-          return;
+      const isStaticHost =
+        typeof window !== "undefined" &&
+        (window.location.hostname.endsWith("github.io") || Boolean(base));
+      if (!isStaticHost) {
+        try {
+          const res = await fetch(`${base}/api/closet`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(params),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            await refreshState();
+            showToast(
+              data.bonusGranted > 0
+                ? `Added to Your Closet + unlocked +${data.bonusGranted} Free HD Try-Ons!`
+                : "Saved to Your Closet!"
+            );
+            return;
+          }
+        } catch {
+          // Static fallback
         }
-      } catch {
-        // Static fallback
       }
       showToast("Saved to Your Public Closet!");
     },
@@ -1254,19 +1263,24 @@ export function GwoProvider({ children }: { children: React.ReactNode }) {
         }
       }
       const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
-      try {
-        const res = await fetch(`${base}/api/state`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ patch }),
-        });
-        if (res.ok) {
-          await refreshState();
-          showToast("Updated your Fit Profile!");
-          return;
+      const isStaticHost =
+        typeof window !== "undefined" &&
+        (window.location.hostname.endsWith("github.io") || Boolean(base));
+      if (!isStaticHost) {
+        try {
+          const res = await fetch(`${base}/api/state`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ patch }),
+          });
+          if (res.ok) {
+            await refreshState();
+            showToast("Updated your Fit Profile!");
+            return;
+          }
+        } catch {
+          // Static fallback
         }
-      } catch {
-        // Static fallback
       }
       setUser((prev) => (prev ? { ...prev, ...patch } : prev));
       showToast("Updated your Fit Profile!");
@@ -1276,6 +1290,9 @@ export function GwoProvider({ children }: { children: React.ReactNode }) {
 
   const shareMyClosetAndClaimBonus = useCallback(async () => {
     const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
+    const isStaticHost =
+      typeof window !== "undefined" &&
+      (window.location.hostname.endsWith("github.io") || Boolean(base));
     const shareUrl =
       typeof window !== "undefined"
         ? `${window.location.origin}${base}/u/${user?.username || "mila"}`
@@ -1285,22 +1302,24 @@ export function GwoProvider({ children }: { children: React.ReactNode }) {
       await navigator.clipboard.writeText(shareUrl).catch(() => undefined);
     }
 
-    try {
-      const res = await fetch(`${base}/api/state`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "claim_invite_bonus" }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        await refreshState();
-        showToast(
-          data.message || `Copied ${shareUrl} (+3 Bonus Try-Ons unlocked!)`
-        );
-        return shareUrl;
+    if (!isStaticHost) {
+      try {
+        const res = await fetch(`${base}/api/state`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "claim_invite_bonus" }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          await refreshState();
+          showToast(
+            data.message || `Copied ${shareUrl} (+3 Bonus Try-Ons unlocked!)`
+          );
+          return shareUrl;
+        }
+      } catch {
+        // Static fallback
       }
-    } catch {
-      // Static fallback
     }
     showToast(`Copied your Closet link: ${shareUrl}`);
     return shareUrl;
