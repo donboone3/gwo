@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Box,
@@ -20,6 +21,7 @@ import { deriveFullBodyDimensionsFromProfile } from "@/lib/three/body-scan-analy
 import { Interactive3DAvatarStage } from "../three/Interactive3DAvatarStage";
 
 export function Avatar360Modal() {
+  const router = useRouter();
   const {
     avatar360Target,
     closeAvatar360,
@@ -341,10 +343,11 @@ export function Avatar360Modal() {
                         })
                       );
                       closeAvatar360();
+                      router.push("/checkout");
                     }}
                     className="py-2.5 px-4 rounded-full bg-[#C80815] hover:bg-[#A60611] text-white text-xs font-bold cursor-pointer"
                   >
-                    + Full Outfit (${totalLookPrice})
+                    Buy Outfit (${totalLookPrice})
                   </button>
                 )}
               </div>

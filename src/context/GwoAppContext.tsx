@@ -137,6 +137,8 @@ interface GwoContextValue {
   bagBump: boolean;
   addToBag: (item: Omit<UnifiedBagItem, "id">) => void;
   removeFromBag: (id: string) => void;
+  updateBagItemSize: (id: string, nextSize: string) => void;
+  clearBag: () => void;
   purchasedItems: PurchasedClosetEntry[];
   uploadedClosetPieces: UploadedClosetPiece[];
   addUploadedClosetPiece: (piece: Omit<UploadedClosetPiece, "id" | "createdAt">) => void;
@@ -421,6 +423,13 @@ export function GwoProvider({ children }: { children: React.ReactNode }) {
           setUploadedClosetPieces(parsedUp);
         }
       }
+      const rawBag = window.localStorage.getItem("gwo_bag_v1");
+      if (rawBag) {
+        const parsedBag = JSON.parse(rawBag) as UnifiedBagItem[];
+        if (Array.isArray(parsedBag)) {
+          setBagItems(parsedBag);
+        }
+      }
     } catch {
       // Ignore storage error
     }
@@ -570,26 +579,74 @@ export function GwoProvider({ children }: { children: React.ReactNode }) {
     [dropshipMarkup, showToast]
   );
 
+  const persistBag = useCallback((next: UnifiedBagItem[]) => {
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem("gwo_bag_v1", JSON.stringify(next));
+      } catch {
+        // Ignore storage quota
+      }
+    }
+  }, []);
+
   const addToBag = useCallback(
     (item: Omit<UnifiedBagItem, "id">) => {
-      setBagItems((prev) => [
-        ...prev,
-        {
-          ...item,
-          id: `bag-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        },
-      ]);
+      setBagItems((prev) => {
+        const exists = prev.some(
+          (x) =>
+            (item.productId &&
+              x.productId === item.productId &&
+              x.size === item.size) ||
+            (x.title.toLowerCase() === item.title.toLowerCase() &&
+              x.size === item.size)
+        );
+        if (exists) return prev;
+        const next = [
+          ...prev,
+          {
+            ...item,
+            id: `bag-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          },
+        ];
+        persistBag(next);
+        return next;
+      });
       setBagBump(false);
       requestAnimationFrame(() => setBagBump(true));
       setTimeout(() => setBagBump(false), 500);
       showToast(`Added ${item.title} (${item.size}) to your Bag`);
     },
-    [showToast]
+    [persistBag, showToast]
   );
 
-  const removeFromBag = useCallback((id: string) => {
-    setBagItems((prev) => prev.filter((x) => x.id !== id));
-  }, []);
+  const removeFromBag = useCallback(
+    (id: string) => {
+      setBagItems((prev) => {
+        const next = prev.filter((x) => x.id !== id);
+        persistBag(next);
+        return next;
+      });
+    },
+    [persistBag]
+  );
+
+  const updateBagItemSize = useCallback(
+    (id: string, nextSize: string) => {
+      setBagItems((prev) => {
+        const next = prev.map((x) =>
+          x.id === id ? { ...x, size: nextSize } : x
+        );
+        persistBag(next);
+        return next;
+      });
+    },
+    [persistBag]
+  );
+
+  const clearBag = useCallback(() => {
+    setBagItems([]);
+    persistBag([]);
+  }, [persistBag]);
 
   const addUploadedClosetPiece = useCallback(
     (piece: Omit<UploadedClosetPiece, "id" | "createdAt">) => {
@@ -684,12 +741,13 @@ export function GwoProvider({ children }: { children: React.ReactNode }) {
       });
 
       setBagItems([]);
+      persistBag([]);
       showToast(
         `Order ${created.orderId} confirmed — new items added to your Closet!`
       );
       return created;
     },
-    [bagItems, products, showToast]
+    [bagItems, persistBag, products, showToast]
   );
 
   const dispatchDropshipOrder = useCallback(
@@ -1208,6 +1266,8 @@ export function GwoProvider({ children }: { children: React.ReactNode }) {
         bagBump,
         addToBag,
         removeFromBag,
+        updateBagItemSize,
+        clearBag,
         purchasedItems,
         uploadedClosetPieces,
         addUploadedClosetPiece,

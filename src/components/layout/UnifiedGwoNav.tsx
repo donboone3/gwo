@@ -522,11 +522,11 @@ export function UnifiedGwoNav() {
                   id="gwo-bag-boutique-checkout-btn"
                   onClick={() => {
                     setBagOpen(false);
-                    openDropshipCheckout("checkout");
+                    router.push("/checkout");
                   }}
                   className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#B83B6A] to-[#91244E] hover:brightness-105 text-white text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer shadow-[0_6px_18px_rgba(184,59,106,0.28)]"
                 >
-                  Checkout with GWO Boutique (${bagTotal.toLocaleString()}){" "}
+                  Proceed to Checkout (${bagTotal.toLocaleString()}){" "}
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
