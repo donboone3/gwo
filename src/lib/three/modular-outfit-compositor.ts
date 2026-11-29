@@ -5,10 +5,9 @@ import {
 } from "./avatar-ready-pipeline";
 import { BodyScanDimensions } from "./body-scan-analyzer";
 import { computeBodyScanAnchoredPlacement } from "./body-scan-fit-physics";
-import { renderTrue3DOutfitThumbnailDataUrlAsync } from "./true-glb-stage-engine";
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || "";
-export const LAYER_VER = "mod46";
+export const LAYER_VER = "mod49";
 
 const ISOLATED_CUSTOM_URL_MEMO = new Map<string, string>();
 
@@ -218,7 +217,8 @@ function resolveUpperSideSpec(
   for (const p of products) {
     if (p.id in MOD_OUTER_SLUG) {
       const idx = MOD_OUTER_SLUG[p.id].sideOutfitIdx;
-      const splitY = idx === 4 ? 930 : idx === 5 || idx === 7 || idx === 13 ? 665 : 595;
+      const splitY =
+        idx === 4 ? 930 : idx === 5 ? 710 : idx === 7 || idx === 13 ? 645 : 552;
       return { idx, splitY };
     }
   }
@@ -263,7 +263,8 @@ function hexToRgb01(hex: string): [number, number, number] {
 function applyDynamicSideColorwayTint(
   ctx: CanvasRenderingContext2D,
   products: Product[],
-  sideIdx: number
+  sideIdx: number,
+  regionFilter: "all" | "upper_only" | "lower_only" = "all"
 ): void {
   const ids = new Map(products.map((p) => [p.id, p]));
   let topTintHex: string | null = null;
@@ -298,6 +299,13 @@ function applyDynamicSideColorwayTint(
     }
   }
 
+  if (regionFilter === "upper_only") {
+    botTintHex = null;
+    fullTintHex = null;
+  } else if (regionFilter === "lower_only") {
+    topTintHex = null;
+  }
+
   if (!fullTintHex && !topTintHex && !botTintHex) return;
 
   const imgData = ctx.getImageData(0, 0, 900, 1355);
@@ -318,11 +326,25 @@ function applyDynamicSideColorwayTint(
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
       const sat = Math.max(r, g, b) - Math.min(r, g, b);
 
-      // Protect warm human skin & dark hair
-      const isSkin =
-        r > g + 0.038 && g > b + 0.018 && r - b > 0.088 && r > 0.22 && r < 0.92;
-      const isHair = lum < 0.22 && sat < 0.14 && y < 560;
-      if (isSkin || isHair) continue;
+      // Smoothly protect warm olive-tan human arm/hand/ankle skin (r-g >= 0.085, r-b >= 0.165) & dark hair/shoes
+      // without misclassifying warm champagne/ivory trousers (r-g ~ 0.04, r-b ~ 0.09)!
+      const inSkinZone = y < 815 || y > 1175;
+      const skinW = inSkinZone
+        ? Math.min(
+            1,
+            Math.max(0, (r - g - 0.074) / 0.028) *
+              Math.max(0, (r - b - 0.155) / 0.042) *
+              Math.max(0, (0.86 - lum) / 0.08)
+          )
+        : 0;
+      const hairOrShoeW =
+        y < 640
+          ? Math.min(1, Math.max(0, (0.24 - lum) / 0.07) * Math.max(0, (0.16 - sat) / 0.06))
+          : y > 1205
+          ? Math.min(1, Math.max(0, (0.32 - lum) / 0.10))
+          : 0;
+      const keepW = Math.max(skinW, hairOrShoeW);
+      if (keepW > 0.99) continue;
 
       let target: [number, number, number] | null = null;
       if (fullRgb && y >= 240 && y <= 1165) {
@@ -331,16 +353,20 @@ function applyDynamicSideColorwayTint(
         target = fullRgb;
       } else if (topRgb && y >= 240 && y <= 595) {
         target = topRgb;
-      } else if (botRgb && y >= 520 && y <= 1250) {
+      } else if (botRgb && y >= 505 && y <= 1250) {
         target = botRgb;
       }
 
       if (target) {
         const shade = 0.45 + lum * 0.95;
-        const spec = Math.max(0, (lum - 0.74) * 1.6);
-        d[idx] = Math.min(255, Math.max(0, Math.round((target[0] * shade + spec) * 255)));
-        d[idx + 1] = Math.min(255, Math.max(0, Math.round((target[1] * shade + spec) * 255)));
-        d[idx + 2] = Math.min(255, Math.max(0, Math.round((target[2] * shade + spec) * 255)));
+        const spec = Math.max(0, (lum - 0.78) * 1.35);
+        const tr = Math.min(255, Math.max(0, (target[0] * shade + spec) * 255));
+        const tg = Math.min(255, Math.max(0, (target[1] * shade + spec) * 255));
+        const tb = Math.min(255, Math.max(0, (target[2] * shade + spec) * 255));
+        const w = 1 - keepW;
+        d[idx] = Math.round(d[idx] * keepW + tr * w);
+        d[idx + 1] = Math.round(d[idx + 1] * keepW + tg * w);
+        d[idx + 2] = Math.round(d[idx + 2] * keepW + tb * w);
       }
     }
   }
@@ -432,7 +458,12 @@ export function composeModularOutfitToCanvas(params: {
     ctx.clearRect(0, 0, 900, 1355);
     ctx.drawImage(lowerImg, 0, 0, 900, 1355);
     if (!strictSlotIsolation || hasLowerGarment) {
-      applyDynamicSideColorwayTint(ctx, products, lowerIdx);
+      applyDynamicSideColorwayTint(
+        ctx,
+        products,
+        lowerIdx,
+        upperImg && upperSpec ? "lower_only" : "all"
+      );
     }
 
     if (upperImg && upperSpec) {
@@ -443,28 +474,36 @@ export function composeModularOutfitToCanvas(params: {
       if (upCtx) {
         upCtx.drawImage(upperImg, 0, 0, 900, 1355);
         if (upperSpec.idx >= 0) {
-          applyDynamicSideColorwayTint(upCtx, products, upperSpec.idx);
+          applyDynamicSideColorwayTint(upCtx, products, upperSpec.idx, "upper_only");
         }
         const splitY = upperSpec.splitY;
-        const feather = 28;
-        ctx.clearRect(0, 0, 900, splitY - feather);
-        ctx.drawImage(
-          upCv,
-          0,
-          0,
-          900,
-          splitY - feather,
-          0,
-          0,
-          900,
-          splitY - feather
-        );
-        for (let sy = splitY - feather; sy < splitY + feather; sy += 2) {
-          const t = (sy - (splitY - feather)) / (2 * feather);
-          ctx.save();
-          ctx.globalAlpha = 1 - t;
-          ctx.drawImage(upCv, 0, sy, 900, 2, 0, sy, 900, 2);
-          ctx.restore();
+        const isCleanedCardigan = upperSpec.idx === 5 && hasLowerGarment;
+        if (isCleanedCardigan) {
+          // side_clean_5's lower skirt strip is transparent below y=620: clear lowerImg ONLY above waist (y=535)
+          // and draw the full intact cardigan hem, tie ribbons & cuffs right over the trousers!
+          ctx.clearRect(0, 0, 900, 535);
+          ctx.drawImage(upCv, 0, 0, 900, splitY, 0, 0, 900, splitY);
+        } else {
+          const feather = 24;
+          ctx.clearRect(0, 0, 900, splitY - feather);
+          ctx.drawImage(
+            upCv,
+            0,
+            0,
+            900,
+            splitY - feather,
+            0,
+            0,
+            900,
+            splitY - feather
+          );
+          for (let sy = splitY - feather; sy < splitY + feather; sy += 2) {
+            const t = (sy - (splitY - feather)) / (2 * feather);
+            ctx.save();
+            ctx.globalAlpha = 1 - t;
+            ctx.drawImage(upCv, 0, sy, 900, 2, 0, sy, 900, 2);
+            ctx.restore();
+          }
         }
       }
       upCv.width = 0;
@@ -751,8 +790,20 @@ export function composeModularOutfitToCanvas(params: {
             botProd?.id === "prod-ae-chocolate-satin-midi")
       );
       if (coversShins || isMidiSkirt) {
-        // Clear wider curvier base hips/thighs cleanly through the palm air gap (x=319..581) while keeping hands/fingers (x<=315 & x>=584) 100% intact!
-        ctx.clearRect(319, 525, 262, 242);
+        // Tapered anatomical hip/thigh clear: removes base cream bike shorts strictly inside the arm-to-hip air gap
+        // while keeping inner forearms (x<=330 at y=535..585) and hands/fingers (x<=317 & x>=583) 100% untouched!
+        ctx.save();
+        ctx.globalCompositeOperation = "destination-out";
+        ctx.beginPath();
+        ctx.moveTo(338, 534);
+        ctx.lineTo(562, 534);
+        ctx.lineTo(579, 596);
+        ctx.lineTo(579, 766);
+        ctx.lineTo(321, 766);
+        ctx.lineTo(321, 596);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
       }
       if (coversShins) {
         // Clear all lower shins, calves & base pumps below y=765 (safely below hands at y<=755!) so trouser hems & _under_ shoes have ZERO double-shoe artifacts!
@@ -852,20 +903,11 @@ let renderQueueChain: Promise<void> = Promise.resolve();
  * and full `try/catch` guards) so iOS Safari / WKWebView NEVER exceeds its 224 MB
  * 2D canvas memory ceiling or throws an uncaught `requestAnimationFrame` exception!
  */
-export async function renderModularOutfitDataUrlAsync(
+export function renderModularOutfitDataUrlAsync(
   products: Product[],
-  angle: AvatarViewAngle,
-  dims?: BodyScanDimensions
+  angle: AvatarViewAngle
 ): Promise<string | null> {
-  if (typeof document === "undefined") return null;
-  // Primary path: True Three.js 3D .glb Avatar + 1-of-1 .glb Garment Slots!
-  const glbThumb = await renderTrue3DOutfitThumbnailDataUrlAsync(
-    products,
-    angle,
-    dims
-  );
-  if (glbThumb) return glbThumb;
-
+  if (typeof document === "undefined") return Promise.resolve(null);
   const key = `${angle}:${products.map((p) => `${p.id}:${p.imageUrl || ""}`).join("|")}`;
   const hit = DATA_URL_MEMO.get(key);
   if (hit) return Promise.resolve(hit);
