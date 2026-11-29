@@ -20,6 +20,8 @@ import {
   getProductByCanonicalUrl,
   upsertSharedProduct,
 } from "../db/repository";
+import { hydrateProduct3DReconstructionSpec } from "../three/garment-3d-spec-builder";
+import { reconstructProduct3DGlbOnServer } from "../three/garment-3d-reconstructor";
 
 const execFileAsync = promisify(execFile);
 
@@ -371,13 +373,14 @@ export function parseProductFromHtml(
     .text()
     .replace(/\s+/g, " ")
     .slice(0, 6000);
-  // Collect PDP gallery <img> tags (including explicit back/side views) alongside JSON-LD & og:image
+  // Collect PDP gallery <img> tags (including explicit back/side views) AND customer review photos
   const htmlCandidates: Array<{ alt: string; url: string }> = [];
+  const extractedReviewImages: string[] = [];
   if (imageUrl) {
     htmlCandidates.push({ alt: "Product Front", url: imageUrl });
   }
   htmlCandidates.push(...ldJsonImages);
-  $("main img, article img, [class*='product'] img, [class*='gallery'] img").each(
+  $("main img, article img, [class*='product'] img, [class*='gallery'] img, [class*='review'] img").each(
     (_, el) => {
       const src =
         $(el).attr("src") ||
@@ -385,12 +388,18 @@ export function parseProductFromHtml(
         $(el).attr("srcset")?.split(",")[0]?.trim()?.split(/\s+/)[0];
       const alt = $(el).attr("alt") || "";
       if (
-        src &&
-        src.startsWith("http") &&
-        !/favicon|logo|\.svg|\.ico|100x100|50x50|avatar|review/i.test(
-          `${src} ${alt}`
-        )
+        !src ||
+        !src.startsWith("http") ||
+        /favicon|logo|\.svg|\.ico|100x100|50x50|avatar/i.test(`${src} ${alt}`)
       ) {
+        return;
+      }
+      if (/review|okendo|yotpo|judgeme|loox|stamped|customer/i.test(`${src} ${alt}`)) {
+        const upRev = upgradeCdnImageResolution(src);
+        if (!extractedReviewImages.includes(upRev) && extractedReviewImages.length < 6) {
+          extractedReviewImages.push(upRev);
+        }
+      } else {
         htmlCandidates.push({ alt, url: src });
       }
     }
@@ -410,7 +419,8 @@ export function parseProductFromHtml(
     galleryImages,
   });
 
-  return {
+  const hydratedSample = hydrateProduct3DReconstructionSpec({
+    id: `prod_parse_${storeDomain}`,
     canonicalUrl,
     brand,
     storeDomain,
@@ -423,6 +433,7 @@ export function parseProductFromHtml(
     price,
     currency: "USD",
     imageUrl: imageUrl ? upgradeCdnImageResolution(imageUrl) : undefined,
+    reviewImages: extractedReviewImages,
     fitMetadata,
     occasions: ["Coffee Run", "Weekend Trip", "Date Night"],
     vibes: ["Model Off-Duty", "Clean Girl Athleisure"],
@@ -434,7 +445,18 @@ export function parseProductFromHtml(
       category === "shoes" ? {} : calibratedChart || DEFAULT_WOMEN_SIZE_CHART,
     estDeliveryDays: 4,
     inStock,
-  };
+    sourceType: "scraped_url",
+    lastScrapedAt: "",
+    staleAfter: "",
+  });
+
+  const { id: _ignoreId, lastScrapedAt: _ignoreLs, staleAfter: _ignoreSa, sourceType: _ignoreSt, ...restProduct } =
+    hydratedSample;
+  void _ignoreId;
+  void _ignoreLs;
+  void _ignoreSa;
+  void _ignoreSt;
+  return restProduct;
 }
 
 async function extractLiveProduct(
@@ -898,7 +920,7 @@ export async function ingestProductUrlToSharedCatalog(
     !isProductStale(existing.staleAfter, now)
   ) {
     return {
-      product: existing,
+      product: hydrateProduct3DReconstructionSpec(existing),
       status: "shared_cache_hit",
     };
   }
@@ -911,9 +933,12 @@ export async function ingestProductUrlToSharedCatalog(
     lastScrapedAt: now.toISOString(),
     staleAfter: new Date(now.getTime() + THREE_DAYS_MS).toISOString(),
   });
+  const hydratedSaved = hydrateProduct3DReconstructionSpec(saved);
+  // Kick off background Tripo H3.1 1-of-1 GLB reconstruction on server without blocking response!
+  void reconstructProduct3DGlbOnServer(hydratedSaved).catch(() => undefined);
 
   return {
-    product: saved,
+    product: hydratedSaved,
     status: existing ? "refreshed_after_3_days" : "newly_scraped_to_shared_db",
   };
 }

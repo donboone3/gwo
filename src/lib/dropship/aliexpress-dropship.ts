@@ -7,6 +7,10 @@ import {
   SizeMeasurementSpec,
 } from "../types";
 import { extractProductFitProfile } from "../catalog/fit-intelligence";
+import {
+  hydrateProduct3DReconstructionSpec,
+  requestLive3DGlbReconstructionClient,
+} from "../three/garment-3d-spec-builder";
 
 const ASSET_BASE = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
@@ -2111,7 +2115,7 @@ export function buildTopLineAliExpressDropshipCatalog(
 
     const exactMeas = buildExactGarmentMeasurementsForSeed(seed);
 
-    return {
+    return hydrateProduct3DReconstructionSpec({
       id: seed.id,
       canonicalUrl: supplierUrl,
       brand: seed.brandLabel,
@@ -2181,7 +2185,7 @@ export function buildTopLineAliExpressDropshipCatalog(
       sourceType: "aliexpress_dropship",
       lastScrapedAt: nowIso,
       staleAfter: staleIso,
-    };
+    });
   });
 }
 
@@ -2373,86 +2377,88 @@ export function parseScrapedAliExpressSearchHits(
         : undefined,
     });
 
-    results.push({
-      id: `prod-ae-${entry.itemId}`,
-      canonicalUrl: entry.url,
-      brand: "GWO × Live Atelier",
-      storeDomain: "aliexpress.com",
-      title,
-      category,
-      silhouette,
-      colorName,
-      colorHex,
-      accentHex,
-      price: econ.retailPriceUsd,
-      currency: "USD",
-      imageUrl: entry.imageUrl,
-      fitMetadata: {
-        ...fitMetadata,
-        storeFitTendency: "runs_small",
-        fitNotes: [
-          "Calibrated CN→US Sizing: Order 1 tag up on AliExpress (CN Tag M = US Size S)",
-          ...fitMetadata.fitNotes.slice(0, 2),
-        ],
-      },
-      dropship: {
-        supplierPlatform: "aliexpress",
-        aliexpressItemId: entry.itemId,
-        supplierName: "AliExpress Live Verified Boutique",
-        supplierUrl: entry.url,
-        supplierRating: 4.8,
-        ordersCount: 1450,
-        qualityTier: "AliExpress Choice Verified",
-        wholesaleCostUsd: wholesaleUsd,
-        shippingCostUsd: 0,
-        profitMarginUsd: econ.profitMarginUsd,
-        marginPct: econ.marginPct,
-        shippingMethod: "AliExpress Choice Direct Air (6d)",
-        cnSizeTagMap:
-          category === "shoes" || category === "accessory"
-            ? undefined
-            : DEFAULT_CN_SIZE_TAG_MAP,
-      },
-      occasions:
-        category === "outerwear" || silhouette === "wide-denim"
-          ? ["Work / Chic", "Date Night", "Brunch"]
-          : ["Date Night", "Party", "Cocktail"],
-      vibes: ["Siren Glam", "Old Money Tailored", "Model Off-Duty"],
-      availableSizes:
-        category === "shoes"
-          ? ["6", "6.5", "7", "7.5", "8", "8.5", "9"]
-          : category === "accessory"
-          ? /belt/i.test(title)
-            ? ["XS/S", "M/L"]
-            : ["ONE SIZE"]
-          : ["XS", "S", "M", "L", "XL"],
-      sizeChartInches:
-        category === "shoes"
-          ? {
-              "6": { footLengthIn: 9.05, heelHeightIn: 3.3, widthIn: 3.35 },
-              "6.5": { footLengthIn: 9.25, heelHeightIn: 3.3, widthIn: 3.39 },
-              "7": { footLengthIn: 9.45, heelHeightIn: 3.3, widthIn: 3.43 },
-              "7.5": { footLengthIn: 9.61, heelHeightIn: 3.3, widthIn: 3.47 },
-              "8": { footLengthIn: 9.8, heelHeightIn: 3.3, widthIn: 3.51 },
-              "8.5": { footLengthIn: 9.96, heelHeightIn: 3.3, widthIn: 3.55 },
-              "9": { footLengthIn: 10.12, heelHeightIn: 3.3, widthIn: 3.59 },
-            }
-          : category === "accessory"
-          ? /belt/i.test(title)
+    results.push(
+      hydrateProduct3DReconstructionSpec({
+        id: `prod-ae-${entry.itemId}`,
+        canonicalUrl: entry.url,
+        brand: "GWO × Live Atelier",
+        storeDomain: "aliexpress.com",
+        title,
+        category,
+        silhouette,
+        colorName,
+        colorHex,
+        accentHex,
+        price: econ.retailPriceUsd,
+        currency: "USD",
+        imageUrl: entry.imageUrl,
+        fitMetadata: {
+          ...fitMetadata,
+          storeFitTendency: "runs_small",
+          fitNotes: [
+            "Calibrated CN→US Sizing: Order 1 tag up on AliExpress (CN Tag M = US Size S)",
+            ...fitMetadata.fitNotes.slice(0, 2),
+          ],
+        },
+        dropship: {
+          supplierPlatform: "aliexpress",
+          aliexpressItemId: entry.itemId,
+          supplierName: "AliExpress Live Verified Boutique",
+          supplierUrl: entry.url,
+          supplierRating: 4.8,
+          ordersCount: 1450,
+          qualityTier: "AliExpress Choice Verified",
+          wholesaleCostUsd: wholesaleUsd,
+          shippingCostUsd: 0,
+          profitMarginUsd: econ.profitMarginUsd,
+          marginPct: econ.marginPct,
+          shippingMethod: "AliExpress Choice Direct Air (6d)",
+          cnSizeTagMap:
+            category === "shoes" || category === "accessory"
+              ? undefined
+              : DEFAULT_CN_SIZE_TAG_MAP,
+        },
+        occasions:
+          category === "outerwear" || silhouette === "wide-denim"
+            ? ["Work / Chic", "Date Night", "Brunch"]
+            : ["Date Night", "Party", "Cocktail"],
+        vibes: ["Siren Glam", "Old Money Tailored", "Model Off-Duty"],
+        availableSizes:
+          category === "shoes"
+            ? ["6", "6.5", "7", "7.5", "8", "8.5", "9"]
+            : category === "accessory"
+            ? /belt/i.test(title)
+              ? ["XS/S", "M/L"]
+              : ["ONE SIZE"]
+            : ["XS", "S", "M", "L", "XL"],
+        sizeChartInches:
+          category === "shoes"
             ? {
-                "XS/S": { waistMin: 23.5, waistMax: 28.5, garmentWaistIn: 26.5, lengthIn: 37.5, widthIn: 1.1 },
-                "M/L": { waistMin: 28.0, waistMax: 34.0, garmentWaistIn: 31.0, lengthIn: 42.0, widthIn: 1.1 },
+                "6": { footLengthIn: 9.05, heelHeightIn: 3.3, widthIn: 3.35 },
+                "6.5": { footLengthIn: 9.25, heelHeightIn: 3.3, widthIn: 3.39 },
+                "7": { footLengthIn: 9.45, heelHeightIn: 3.3, widthIn: 3.43 },
+                "7.5": { footLengthIn: 9.61, heelHeightIn: 3.3, widthIn: 3.47 },
+                "8": { footLengthIn: 9.8, heelHeightIn: 3.3, widthIn: 3.51 },
+                "8.5": { footLengthIn: 9.96, heelHeightIn: 3.3, widthIn: 3.55 },
+                "9": { footLengthIn: 10.12, heelHeightIn: 3.3, widthIn: 3.59 },
               }
-            : {
-                "ONE SIZE": { widthIn: 9.8, heightIn: 6.5, depthIn: 2.8, strapDropIn: 9.5 },
-              }
-          : cmChart || ALIEXPRESS_CALIBRATED_US_CHART,
-      estDeliveryDays: 6,
-      inStock: true,
-      sourceType: "aliexpress_dropship",
-      lastScrapedAt: nowIso,
-      staleAfter: staleIso,
-    });
+            : category === "accessory"
+            ? /belt/i.test(title)
+              ? {
+                  "XS/S": { waistMin: 23.5, waistMax: 28.5, garmentWaistIn: 26.5, lengthIn: 37.5, widthIn: 1.1 },
+                  "M/L": { waistMin: 28.0, waistMax: 34.0, garmentWaistIn: 31.0, lengthIn: 42.0, widthIn: 1.1 },
+                }
+              : {
+                  "ONE SIZE": { widthIn: 9.8, heightIn: 6.5, depthIn: 2.8, strapDropIn: 9.5 },
+                }
+            : cmChart || ALIEXPRESS_CALIBRATED_US_CHART,
+        estDeliveryDays: 6,
+        inStock: true,
+        sourceType: "aliexpress_dropship",
+        lastScrapedAt: nowIso,
+        staleAfter: staleIso,
+      })
+    );
   }
 
   return results;
@@ -2593,7 +2599,11 @@ export async function importAliExpressUrlForDropship(
       signal: AbortSignal.timeout(4500),
     });
     if (res.ok) {
-      return (await res.json()) as AliExpressUrlScrapeOutcome;
+      const outcome = (await res.json()) as AliExpressUrlScrapeOutcome;
+      return {
+        ...outcome,
+        product: hydrateProduct3DReconstructionSpec(outcome.product),
+      };
     }
   } catch {
     // Static GitHub Pages mode: proceed to clean client handling
@@ -2754,8 +2764,11 @@ export async function importAliExpressUrlForDropship(
     staleAfter: new Date(Date.now() + 3 * 86400000).toISOString(),
   };
 
+  const hydratedDraft = hydrateProduct3DReconstructionSpec(product);
+  void requestLive3DGlbReconstructionClient(hydratedDraft).catch(() => null);
+
   return {
-    product,
+    product: hydratedDraft,
     source: captchaGated ? "captcha_gated_notice" : "public_metadata",
     captchaGated,
     notice: captchaGated

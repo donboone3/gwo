@@ -4,6 +4,7 @@ import {
   Product,
 } from "../types";
 import { StudioLook } from "@/components/vell/vell-data";
+import { hydrateProduct3DReconstructionSpec } from "../three/garment-3d-spec-builder";
 
 const COLOR_NAME_TO_HEX: Record<string, string> = {
   charcoal: "#2F3238",
@@ -129,7 +130,7 @@ export function buildSynthetic3DProductFromPiece(params: {
   const isMaxiOrMidi = /maxi|midi|slip/.test(low);
   const hasCorset = /corset|cornelia|lace-up/.test(low);
 
-  return {
+  return hydrateProduct3DReconstructionSpec({
     id: params.id,
     canonicalUrl: params.storeUrl || "https://goodwithonline.com/closet",
     brand: params.brand || "GWO Closet",
@@ -170,7 +171,7 @@ export function buildSynthetic3DProductFromPiece(params: {
     sourceType: "affiliate_feed",
     lastScrapedAt: "",
     staleAfter: "",
-  };
+  });
 }
 
 /**

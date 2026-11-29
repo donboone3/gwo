@@ -14,6 +14,8 @@ import {
 } from "@/lib/dropship/aliexpress-dropship";
 import { upsertSharedProduct } from "@/lib/db/repository";
 import { Product } from "@/lib/types";
+import { hydrateProduct3DReconstructionSpec } from "@/lib/three/garment-3d-spec-builder";
+import { reconstructProduct3DGlbOnServer } from "@/lib/three/garment-3d-reconstructor";
 
 const execFileAsync = promisify(execFile);
 
@@ -325,9 +327,12 @@ export async function POST(req: NextRequest) {
             lastScrapedAt: nowIso,
             staleAfter: new Date(Date.now() + 3 * 86400000).toISOString(),
           };
-          const saved = await upsertSharedProduct(built);
+          const saved = await upsertSharedProduct(
+            hydrateProduct3DReconstructionSpec(built)
+          );
+          void reconstructProduct3DGlbOnServer(saved).catch(() => undefined);
           return NextResponse.json({
-            product: saved,
+            product: hydrateProduct3DReconstructionSpec(saved),
             source: "official_open_platform_api",
             captchaGated: false,
           });
@@ -352,9 +357,12 @@ export async function POST(req: NextRequest) {
             ? String(body.customImageUrl)
             : exactHit.imageUrl,
         };
-        const saved = await upsertSharedProduct(mergedLive);
+        const saved = await upsertSharedProduct(
+          hydrateProduct3DReconstructionSpec(mergedLive)
+        );
+        void reconstructProduct3DGlbOnServer(saved).catch(() => undefined);
         return NextResponse.json({
-          product: saved,
+          product: hydrateProduct3DReconstructionSpec(saved),
           source: "firecrawl_live_index",
           captchaGated: false,
         });
@@ -411,17 +419,20 @@ export async function POST(req: NextRequest) {
       staleAfter: new Date(Date.now() + 3 * 86400000).toISOString(),
     };
 
+    const hydratedDraft = hydrateProduct3DReconstructionSpec(draft);
+
     if (body.customImageUrl || body.customTitle) {
-      const saved = await upsertSharedProduct(draft);
+      const saved = await upsertSharedProduct(hydratedDraft);
+      void reconstructProduct3DGlbOnServer(saved).catch(() => undefined);
       return NextResponse.json({
-        product: saved,
+        product: hydrateProduct3DReconstructionSpec(saved),
         source: "public_metadata",
         captchaGated: false,
       });
     }
 
     return NextResponse.json({
-      product: draft,
+      product: hydratedDraft,
       source: "captcha_gated_notice",
       captchaGated: true,
       notice:

@@ -5,6 +5,7 @@ import {
 } from "./avatar-ready-pipeline";
 import { BodyScanDimensions } from "./body-scan-analyzer";
 import { computeBodyScanAnchoredPlacement } from "./body-scan-fit-physics";
+import { renderTrue3DOutfitThumbnailDataUrlAsync } from "./true-glb-stage-engine";
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || "";
 export const LAYER_VER = "mod46";
@@ -851,11 +852,20 @@ let renderQueueChain: Promise<void> = Promise.resolve();
  * and full `try/catch` guards) so iOS Safari / WKWebView NEVER exceeds its 224 MB
  * 2D canvas memory ceiling or throws an uncaught `requestAnimationFrame` exception!
  */
-export function renderModularOutfitDataUrlAsync(
+export async function renderModularOutfitDataUrlAsync(
   products: Product[],
-  angle: AvatarViewAngle
+  angle: AvatarViewAngle,
+  dims?: BodyScanDimensions
 ): Promise<string | null> {
-  if (typeof document === "undefined") return Promise.resolve(null);
+  if (typeof document === "undefined") return null;
+  // Primary path: True Three.js 3D .glb Avatar + 1-of-1 .glb Garment Slots!
+  const glbThumb = await renderTrue3DOutfitThumbnailDataUrlAsync(
+    products,
+    angle,
+    dims
+  );
+  if (glbThumb) return glbThumb;
+
   const key = `${angle}:${products.map((p) => `${p.id}:${p.imageUrl || ""}`).join("|")}`;
   const hit = DATA_URL_MEMO.get(key);
   if (hit) return Promise.resolve(hit);

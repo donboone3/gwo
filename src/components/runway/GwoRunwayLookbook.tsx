@@ -418,48 +418,39 @@ export function GwoRunwayLookbook() {
     (centerIdx: number, targetAngle: "front" | "back") => {
       const N = runwayOutfits.length;
       if (N === 0) return;
-      for (let offset = -2; offset <= 8; offset++) {
+      for (let offset = -1; offset <= 5; offset++) {
         const i = ((centerIdx + offset) % N + N) % N;
         const imgEl = modelTopImgElsRef.current[i];
         const outfit = runwayOutfits[i];
         if (!imgEl || !outfit) continue;
 
-        const { products: effProducts, hasSwap } =
+        const { products: effProducts } =
           resolveEffectiveOutfitProducts(outfit);
-        const needsModular =
-          Boolean(outfit.isModularRemix) ||
-          outfit.id.startsWith("custom-runway-") ||
-          hasSwap;
 
-        if (!needsModular) {
-          const want =
-            targetAngle === "back" ? outfit.backAvatarUrl : outfit.frontAvatarUrl;
-          if (imgEl.getAttribute("src") !== want) imgEl.src = want;
-          continue;
-        }
-
-        const cacheKey = `${targetAngle}:${effProducts
-          .map((p) => p.id)
-          .join("|")}`;
+        const cacheKey = `${targetAngle}:${Math.round(bodyDims.heightInches)}:${Math.round(
+          bodyDims.hipsInches
+        )}:${effProducts.map((p) => p.id).join("|")}`;
         const cached = modularDataUrlCacheRef.current[cacheKey];
         if (cached) {
           if (imgEl.getAttribute("src") !== cached) imgEl.src = cached;
           continue;
         }
 
-        void renderModularOutfitDataUrlAsync(effProducts, targetAngle).then(
-          (dataUrl) => {
-            if (!dataUrl) return;
-            modularDataUrlCacheRef.current[cacheKey] = dataUrl;
-            const latestEl = modelTopImgElsRef.current[i];
-            if (latestEl && runwayAngleRef.current === targetAngle) {
-              latestEl.src = dataUrl;
-            }
+        void renderModularOutfitDataUrlAsync(
+          effProducts,
+          targetAngle,
+          bodyDims
+        ).then((dataUrl) => {
+          if (!dataUrl) return;
+          modularDataUrlCacheRef.current[cacheKey] = dataUrl;
+          const latestEl = modelTopImgElsRef.current[i];
+          if (latestEl && runwayAngleRef.current === targetAngle) {
+            latestEl.src = dataUrl;
           }
-        );
+        });
       }
     },
-    [resolveEffectiveOutfitProducts, runwayOutfits]
+    [bodyDims, resolveEffectiveOutfitProducts, runwayOutfits]
   );
 
   useEffect(() => {
@@ -500,30 +491,23 @@ export function GwoRunwayLookbook() {
       e.className = "mv-m";
       e.dataset.i = String(i);
 
-      const { products: effProducts, hasSwap } =
+      const { products: effProducts } =
         resolveEffectiveOutfitProducts(outfit);
-      const needsModular =
-        Boolean(outfit.isModularRemix) ||
-        outfit.id.startsWith("custom-runway-") ||
-        hasSwap;
-      const cacheKey = `${runwayAngle}:${effProducts
-        .map((p) => p.id)
-        .join("|")}`;
-      const cachedMod = needsModular
-        ? modularDataUrlCacheRef.current[cacheKey]
-        : undefined;
+      const cacheKey = `${runwayAngle}:${Math.round(bodyDims.heightInches)}:${Math.round(
+        bodyDims.hipsInches
+      )}:${effProducts.map((p) => p.id).join("|")}`;
+      const cachedMod = modularDataUrlCacheRef.current[cacheKey];
 
       const isInitialNear = i <= 6 || i >= N - 1;
-      const defaultSrc =
-        cachedMod ||
-        (runwayAngle === "back" ? outfit.backAvatarUrl : outfit.frontAvatarUrl);
+      const TRANSPARENT_PX =
+        "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+      const defaultSrc = cachedMod || TRANSPARENT_PX;
 
       const img = document.createElement("img");
       img.className = "mv-avatar-img";
       img.alt = outfit.title;
       img.decoding = "async";
       img.loading = isInitialNear ? "eager" : "lazy";
-      // Only attach `img.src` for visible near-stage models so iOS Safari never decodes all 100 900x1355 images at once!
       if (isInitialNear) {
         img.src = defaultSrc;
       } else {
@@ -533,17 +517,19 @@ export function GwoRunwayLookbook() {
       e.append(img);
       createdTopImgs.push(img);
 
-      if (needsModular && !cachedMod && i <= 5) {
+      if (!cachedMod && i <= 5) {
         const reqAngle = runwayAngle;
-        void renderModularOutfitDataUrlAsync(effProducts, reqAngle).then(
-          (dataUrl) => {
-            if (!dataUrl) return;
-            modularDataUrlCacheRef.current[cacheKey] = dataUrl;
-            if (runwayAngleRef.current === reqAngle) {
-              img.src = dataUrl;
-            }
+        void renderModularOutfitDataUrlAsync(
+          effProducts,
+          reqAngle,
+          bodyDims
+        ).then((dataUrl) => {
+          if (!dataUrl) return;
+          modularDataUrlCacheRef.current[cacheKey] = dataUrl;
+          if (runwayAngleRef.current === reqAngle) {
+            img.src = dataUrl;
           }
-        );
+        });
       }
 
       const faceImg = document.createElement("img");
@@ -707,9 +693,26 @@ export function GwoRunwayLookbook() {
         }
         if (!m.img.getAttribute("src")) {
           m.img.src =
-            runwayAngleRef.current === "back"
-              ? m.outfit.backAvatarUrl
-              : m.outfit.frontAvatarUrl;
+            "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+          const reqAng = runwayAngleRef.current;
+          const { products: reqProds } = resolveEffectiveOutfitProducts(m.outfit);
+          const ck = `${reqAng}:${Math.round(bodyDims.heightInches)}:${Math.round(
+            bodyDims.hipsInches
+          )}:${reqProds.map((pr) => pr.id).join("|")}`;
+          const hit = modularDataUrlCacheRef.current[ck];
+          if (hit) {
+            m.img.src = hit;
+          } else {
+            void renderModularOutfitDataUrlAsync(reqProds, reqAng, bodyDims).then(
+              (du) => {
+                if (!du) return;
+                modularDataUrlCacheRef.current[ck] = du;
+                if (runwayAngleRef.current === reqAng) {
+                  m.img.src = du;
+                }
+              }
+            );
+          }
         }
         const k = clamp(d + 1, 0, 6);
         const a = Math.floor(k);

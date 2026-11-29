@@ -39,7 +39,14 @@ import {
   reinforceSocialDnaFromOutfit,
   saveStoredSocialStyleDNA,
 } from "@/lib/social/social-style-dna";
-import { calculateDropshipEconomics } from "@/lib/dropship/aliexpress-dropship";
+import {
+  calculateDropshipEconomics,
+  scrapeLiveAliExpressNicheClient,
+} from "@/lib/dropship/aliexpress-dropship";
+import {
+  hydrateProduct3DReconstructionSpec,
+  requestLive3DGlbReconstructionClient,
+} from "@/lib/three/garment-3d-spec-builder";
 import {
   buildDropshipOrderFromBag,
   DropshipFulfillmentOrder,
@@ -984,18 +991,40 @@ export function GwoProvider({ children }: { children: React.ReactNode }) {
   const updateImportedProductImage = useCallback(
     (productId: string, rawImgUrl: string) => {
       const safeImg = getSafeClothingImageUrl(rawImgUrl, 720) || rawImgUrl;
+      let targetHydrated: Product | null = null;
       setProducts((prev) =>
-        prev.map((p) => (p.id === productId ? { ...p, imageUrl: safeImg } : p))
+        prev.map((p) => {
+          if (p.id !== productId) return p;
+          const next = hydrateProduct3DReconstructionSpec({
+            ...p,
+            imageUrl: safeImg,
+          });
+          targetHydrated = next;
+          return next;
+        })
       );
       setActiveImportedProduct((prev) =>
-        prev && prev.id === productId ? { ...prev, imageUrl: safeImg } : prev
+        prev && prev.id === productId
+          ? hydrateProduct3DReconstructionSpec({ ...prev, imageUrl: safeImg })
+          : prev
       );
       setBagItems((prev) =>
         prev.map((b, idx) =>
           idx === prev.length - 1 ? { ...b, imageUrl: safeImg } : b
         )
       );
-      showToast("Attached clothing photo to your piece!");
+      if (targetHydrated) {
+        void requestLive3DGlbReconstructionClient(targetHydrated).then((upgraded) => {
+          if (!upgraded) return;
+          setProducts((prev) =>
+            prev.map((p) => (p.id === upgraded.id ? upgraded : p))
+          );
+          setActiveImportedProduct((prev) =>
+            prev && prev.id === upgraded.id ? upgraded : prev
+          );
+        });
+      }
+      showToast("Attached clothing photo & reconstructed 3D object!");
     },
     [showToast]
   );
@@ -1059,31 +1088,50 @@ export function GwoProvider({ children }: { children: React.ReactNode }) {
         (p) => p.canonicalUrl.replace(/\/+$/, "").toLowerCase() === normalizedTarget
       );
 
-      const mergedProduct: Product = serverProduct
-        ? {
-            ...(serverProduct as Product),
-            studioLookIndex:
-              (serverProduct as Product).studioLookIndex ??
-              matchedSeedByUrl?.studioLookIndex,
-            brand: browserScraped.product.brand || (serverProduct as Product).brand,
-            title: browserScraped.product.title || (serverProduct as Product).title,
-            price: browserScraped.product.price || (serverProduct as Product).price,
-            colorHex:
-              browserScraped.product.colorHex || (serverProduct as Product).colorHex,
-            colorName:
-              browserScraped.product.colorName || (serverProduct as Product).colorName,
-            imageUrl:
-              browserScraped.product.imageUrl ||
-              getSafeClothingImageUrl((serverProduct as Product).imageUrl, 960),
-            sizeChartInches:
-              Object.keys(browserScraped.product.sizeChartInches || {}).length > 0
-                ? browserScraped.product.sizeChartInches
-                : (serverProduct as Product).sizeChartInches,
-            fitMetadata:
-              browserScraped.product.fitMetadata ||
-              (serverProduct as Product).fitMetadata,
-          }
-        : browserScraped.product;
+      const mergedProduct: Product = hydrateProduct3DReconstructionSpec(
+        serverProduct
+          ? {
+              ...(serverProduct as Product),
+              studioLookIndex:
+                (serverProduct as Product).studioLookIndex ??
+                matchedSeedByUrl?.studioLookIndex,
+              brand: browserScraped.product.brand || (serverProduct as Product).brand,
+              title: browserScraped.product.title || (serverProduct as Product).title,
+              price: browserScraped.product.price || (serverProduct as Product).price,
+              colorHex:
+                browserScraped.product.colorHex || (serverProduct as Product).colorHex,
+              colorName:
+                browserScraped.product.colorName || (serverProduct as Product).colorName,
+              imageUrl:
+                browserScraped.product.imageUrl ||
+                getSafeClothingImageUrl((serverProduct as Product).imageUrl, 960),
+              reviewImages:
+                browserScraped.product.reviewImages?.length
+                  ? browserScraped.product.reviewImages
+                  : (serverProduct as Product).reviewImages,
+              sizeChartInches:
+                Object.keys(browserScraped.product.sizeChartInches || {}).length > 0
+                  ? browserScraped.product.sizeChartInches
+                  : (serverProduct as Product).sizeChartInches,
+              fitMetadata:
+                browserScraped.product.fitMetadata ||
+                (serverProduct as Product).fitMetadata,
+            }
+          : browserScraped.product
+      );
+
+      // Non-blocking live 1-of-1 .glb upgrade when running on server
+      void requestLive3DGlbReconstructionClient(mergedProduct).then((upgraded) => {
+        if (!upgraded) return;
+        setProducts((prev) =>
+          prev.map((p) =>
+            p.canonicalUrl === upgraded.canonicalUrl ? upgraded : p
+          )
+        );
+        setActiveImportedProduct((prev) =>
+          prev && prev.canonicalUrl === upgraded.canonicalUrl ? upgraded : prev
+        );
+      });
 
       const fitRec = analyzeExactAvatarFit(activeProfile, mergedProduct);
 
@@ -1112,7 +1160,20 @@ export function GwoProvider({ children }: { children: React.ReactNode }) {
 
   const pullStoreRackToCatalog = useCallback(
     async (domainOrUrl: string, limit = 6): Promise<Product[]> => {
-      const pulled = await pullLiveShopifyStoreRack(domainOrUrl, limit);
+      const trimmed = domainOrUrl.trim();
+      let pulledRaw: Product[];
+      if (/^aliexpress:/i.test(trimmed)) {
+        const niche = trimmed.replace(/^aliexpress:/i, "").trim();
+        const feed = await scrapeLiveAliExpressNicheClient({
+          query: niche,
+          markupMultiplier: dropshipMarkup,
+        });
+        pulledRaw = feed.items.slice(0, limit);
+      } else {
+        pulledRaw = await pullLiveShopifyStoreRack(trimmed, limit);
+      }
+
+      const pulled = pulledRaw.map((p) => hydrateProduct3DReconstructionSpec(p));
       if (pulled.length > 0) {
         setProducts((prev) => {
           const pulledUrls = new Set(
@@ -1123,13 +1184,26 @@ export function GwoProvider({ children }: { children: React.ReactNode }) {
           );
           return [...pulled, ...remaining];
         });
+        // Non-blockingly upgrade pulled items with live server .glb reconstructions when backend is active
+        for (const item of pulled.slice(0, 3)) {
+          if (!item.model3dGlbUrl) {
+            void requestLive3DGlbReconstructionClient(item).then((upgraded) => {
+              if (!upgraded) return;
+              setProducts((prev) =>
+                prev.map((p) =>
+                  p.canonicalUrl === upgraded.canonicalUrl ? upgraded : p
+                )
+              );
+            });
+          }
+        }
         showToast(
-          `Pulled ${pulled.length} live garments from ${pulled[0].brand} with 3D Exact-Fit Sizing!`
+          `Pulled ${pulled.length} live garments from ${pulled[0].brand} with 1-of-1 3D Reconstruction!`
         );
       }
       return pulled;
     },
-    [showToast]
+    [dropshipMarkup, showToast]
   );
 
   const addToMyCloset = useCallback(

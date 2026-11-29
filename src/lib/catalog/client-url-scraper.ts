@@ -10,6 +10,7 @@ import {
   extractProductFitProfile,
   upgradeCdnImageResolution,
 } from "./fit-intelligence";
+import { hydrateProduct3DReconstructionSpec } from "../three/garment-3d-spec-builder";
 
 /**
  * Upgrades CDN thumbnail parameters to HD and proxies external e-commerce images
@@ -621,7 +622,7 @@ export async function scrapeProductInBrowser(
     const nowIso = new Date().toISOString();
     return {
       needsManualPhotoHint: false,
-      product: {
+      product: hydrateProduct3DReconstructionSpec({
         id: `prod_img_${Date.now()}`,
         canonicalUrl: normalizedUrl,
         brand,
@@ -648,7 +649,7 @@ export async function scrapeProductInBrowser(
         sourceType: "scraped_url",
         lastScrapedAt: nowIso,
         staleAfter: new Date(Date.now() + 3 * 86400000).toISOString(),
-      },
+      }),
     };
   }
 
@@ -656,6 +657,7 @@ export async function scrapeProductInBrowser(
   let extractedPrice = 0;
   let pdpMarkdown = "";
   let galleryAngles: ProductGalleryAngle[] = [];
+  const extractedReviewImages: string[] = [];
 
   // Tier 0: Direct Sub-200ms Browser CORS Fetch for Shopify /products/<handle>.json!
   const shopifyMatch = parsedUrl.pathname.match(/\/products\/([^/?#]+)/i);
@@ -762,18 +764,37 @@ export async function scrapeProductInBrowser(
         }
 
         const imgsObj = json?.data?.images as Record<string, string> | undefined;
-        if (galleryAngles.length === 0 && imgsObj && typeof imgsObj === "object") {
-          const candidates = Object.entries(imgsObj).map(([alt, url]) => ({
-            alt,
-            url: String(url),
-          }));
-          const kwSource = `${extractedTitle || cleanSlugTitle}`
-            .toLowerCase()
-            .split(/\s+/)
-            .filter(
-              (w) => w.length >= 3 && !/^(the|and|for|with|womens|women)$/.test(w)
-            );
-          galleryAngles = extractProductGalleryAngles(candidates, kwSource);
+        if (imgsObj && typeof imgsObj === "object") {
+          for (const [alt, rawU] of Object.entries(imgsObj)) {
+            const u = String(rawU || "");
+            if (
+              u.startsWith("http") &&
+              /review|okendo|yotpo|judgeme|loox|stamped|customer/i.test(`${u} ${alt}`) &&
+              !isJunkIconOrLogo(u, alt)
+            ) {
+              const safeRev = getSafeClothingImageUrl(u, 720);
+              if (
+                safeRev &&
+                !extractedReviewImages.includes(safeRev) &&
+                extractedReviewImages.length < 6
+              ) {
+                extractedReviewImages.push(safeRev);
+              }
+            }
+          }
+          if (galleryAngles.length === 0) {
+            const candidates = Object.entries(imgsObj).map(([alt, url]) => ({
+              alt,
+              url: String(url),
+            }));
+            const kwSource = `${extractedTitle || cleanSlugTitle}`
+              .toLowerCase()
+              .split(/\s+/)
+              .filter(
+                (w) => w.length >= 3 && !/^(the|and|for|with|womens|women)$/.test(w)
+              );
+            galleryAngles = extractProductGalleryAngles(candidates, kwSource);
+          }
         }
       }
     }
@@ -855,7 +876,7 @@ export async function scrapeProductInBrowser(
 
   return {
     needsManualPhotoHint: galleryAngles.length === 0,
-    product: {
+    product: hydrateProduct3DReconstructionSpec({
       id: `prod_url_${Date.now()}`,
       canonicalUrl: normalizedUrl,
       brand,
@@ -869,6 +890,7 @@ export async function scrapeProductInBrowser(
       price: extractedPrice || 68,
       currency: "USD",
       imageUrl: galleryAngles[0]?.url,
+      reviewImages: extractedReviewImages,
       fitMetadata,
       occasions: ["Everyday", "Going Out", "Weekend"],
       vibes: ["Model Off-Duty", "Clean Girl"],
@@ -882,7 +904,7 @@ export async function scrapeProductInBrowser(
       sourceType: "scraped_url",
       lastScrapedAt: nowIso,
       staleAfter: new Date(Date.now() + 3 * 86400000).toISOString(),
-    },
+    }),
   };
 }
 
@@ -996,7 +1018,7 @@ export function parseShopifyJsonProduct(
     .replace(/[^a-z0-9-]+/g, "")
     .slice(0, 38)}`;
 
-  return {
+  return hydrateProduct3DReconstructionSpec({
     id: `prod-live-${safeIdSlug}`,
     canonicalUrl,
     brand,
@@ -1025,7 +1047,7 @@ export function parseShopifyJsonProduct(
     sourceType: "scraped_url",
     lastScrapedAt: nowIso,
     staleAfter: new Date(Date.now() + 3 * 86400000).toISOString(),
-  };
+  });
 }
 
 export const VERIFIED_LIVE_STORE_RACKS = [

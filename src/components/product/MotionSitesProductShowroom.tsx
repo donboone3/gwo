@@ -44,7 +44,7 @@ function OutfitBundleAvatarPreview({
   const [modularUrl, setModularUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!outfit.isModularRemix || outfitProducts.length === 0) {
+    if (outfitProducts.length === 0) {
       setModularUrl(null);
       return;
     }

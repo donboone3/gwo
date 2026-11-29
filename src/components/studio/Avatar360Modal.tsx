@@ -209,23 +209,31 @@ export function Avatar360Modal() {
 
             {viewMode === "photos" && (
               <div className="h-[360px] sm:h-[420px] rounded-2xl bg-[#F4F6F9] border border-black/[0.08] p-2.5 grid grid-cols-2 gap-2">
-                <div className="relative rounded-xl bg-white overflow-hidden flex items-end justify-center pt-6">
-                  <img
-                    src={photoSet.frontUrl}
-                    alt="Front 0°"
-                    className="h-full w-full object-contain object-bottom"
+                <div className="relative rounded-xl bg-white overflow-hidden">
+                  <Interactive3DAvatarStage
+                    mode="avatar"
+                    dimensions={bodyDims}
+                    wornPieces={wornSpecs}
+                    selectedSize={selectedSize}
+                    initialYawDeg={0}
+                    inertiaSpin={false}
+                    showHud={false}
                   />
-                  <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/75 text-white text-[10px] font-bold">
+                  <span className="pointer-events-none absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/75 text-white text-[10px] font-bold">
                     Front 0°
                   </span>
                 </div>
-                <div className="relative rounded-xl bg-white overflow-hidden flex items-end justify-center pt-6">
-                  <img
-                    src={photoSet.backUrl}
-                    alt="Back 180°"
-                    className="h-full w-full object-contain object-bottom"
+                <div className="relative rounded-xl bg-white overflow-hidden">
+                  <Interactive3DAvatarStage
+                    mode="avatar"
+                    dimensions={bodyDims}
+                    wornPieces={wornSpecs}
+                    selectedSize={selectedSize}
+                    initialYawDeg={180}
+                    inertiaSpin={false}
+                    showHud={false}
                   />
-                  <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/75 text-white text-[10px] font-bold">
+                  <span className="pointer-events-none absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/75 text-white text-[10px] font-bold">
                     Back 180°
                   </span>
                 </div>

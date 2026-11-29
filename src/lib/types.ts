@@ -118,6 +118,74 @@ export interface DropshipListingSpec {
   cnSizeTagMap?: Record<string, string>;
 }
 
+export type Garment3DSlotId =
+  | "top"
+  | "bottom"
+  | "dress"
+  | "outerwear"
+  | "shoes"
+  | "bag"
+  | "belt";
+
+export interface Garment3DPbrMaterialSpec {
+  roughness: number;
+  metalness: number;
+  sheen: number;
+  clearcoat: number;
+  doubleSided: boolean;
+  fabricFinish:
+    | "matte_weave"
+    | "silk_satin"
+    | "boucle_tweed"
+    | "calfskin_leather"
+    | "patent_gloss"
+    | "metallic_foil"
+    | "denim_twill"
+    | "knit_rib";
+}
+
+export interface Garment3DMetricDimensions {
+  /** Baseline (Size S / default size) bounding width, height, and depth in physical meters */
+  widthMeters: number;
+  heightMeters: number;
+  depthMeters: number;
+  /** Calibrated per-size physical circumferences & lengths in meters */
+  bustCircumferenceBySizeMeters?: Record<string, number>;
+  waistCircumferenceBySizeMeters?: Record<string, number>;
+  hipsCircumferenceBySizeMeters?: Record<string, number>;
+  lengthBySizeMeters?: Record<string, number>;
+  shoulderWidthBySizeMeters?: Record<string, number>;
+  inseamMeters?: number;
+  riseMeters?: number;
+  heelHeightMeters?: number;
+  strapDropMeters?: number;
+}
+
+export interface Garment3DMultiSourcePack {
+  /** Isolated studio cutout / flat-lay product images */
+  productImages: string[];
+  /** On-model front, side, and back lookbook images */
+  modelImages: string[];
+  /** Customer review images extracted from listing / PDP */
+  reviewImages: string[];
+  /** Product construction description & fit notes */
+  descriptionText: string;
+  /** Fabric composition, GSM weight, and stretch metadata */
+  fabricSpecText: string;
+  /** Provenance of sizing table */
+  sizeChartSource: "scraped_table" | "supplier_calibrated" | "category_graded";
+}
+
+export interface Garment3DReconstructionSpec {
+  specVersion: "gwo-1of1-3d-v1";
+  provider: "tripo_h3_1_glb" | "parametric_pbr_3d_mesh";
+  status: "ready" | "reconstructing";
+  slot: Garment3DSlotId;
+  metricDimensions: Garment3DMetricDimensions;
+  pbrMaterial: Garment3DPbrMaterialSpec;
+  multiSourcePack: Garment3DMultiSourcePack;
+}
+
 export interface Product {
   id: string;
   canonicalUrl: string;
@@ -133,6 +201,14 @@ export interface Product {
   currency: string;
   imageUrl?: string;
   studioLookIndex?: number;
+  /** Reconstructed 1-of-1 wearable 3D .glb URL calibrated in metric avatar coordinates */
+  model3dGlbUrl?: string;
+  /** Standalone 1-of-1 3D .glb URL for Item 360° showroom inspection */
+  standalone3dGlbUrl?: string;
+  /** Customer review photos extracted from PDP / supplier listing */
+  reviewImages?: string[];
+  /** Complete multi-source 1-of-1 3D reconstruction spec (images, model angles, reviews, fabric PBR, metric size chart) */
+  reconstruction3dSpec?: Garment3DReconstructionSpec;
   /** Optional dedicated All-Intra 360° Higgsfield MP4 turntable URL */
   turntableMp4Url?: string;
   turntablePosterUrl?: string;
