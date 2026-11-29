@@ -102,10 +102,10 @@ export function Avatar360Modal() {
       ? primaryProduct.availableSizes.slice(0, 5)
       : ["XS", "S", "M", "L"];
 
-  const wornSpecs = allItems.map((p, idx) => ({
-    product: p,
-    selectedSize: idx === 0 ? selectedSize : undefined,
-  }));
+  // Showcase ONLY the inspected primary SKU on the 3D Avatar stage so single-item 360°
+  // previews (e.g. Noir Leather Knee Boots) always render their dedicated studio turntable
+  // without multi-piece companion cross-contamination.
+  const wornSpecs = [{ product: primaryProduct, selectedSize }];
 
   return (
     <div

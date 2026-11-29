@@ -1311,15 +1311,22 @@ export function Interactive3DAvatarStage({
                * clamp((0.90 - lum) / 0.10, 0.0, 1.0);
            }
            if (maskId == 4) {
-             float isWarmSkin = clamp((r - g - 0.088) / 0.040, 0.0, 1.0)
-               * clamp((r - b - 0.172) / 0.045, 0.0, 1.0)
-               * clamp((0.72 - lum) / 0.10, 0.0, 1.0);
-             return clamp((lum - 0.36) / 0.09, 0.0, 1.0) * (1.0 - isWarmSkin);
+             float isWarmSkin = clamp((r - g - 0.088) / 0.036, 0.0, 1.0)
+               * clamp((r - b - 0.175) / 0.040, 0.0, 1.0)
+               * clamp(((r - g) - (g - b) * 0.90 + 0.010) / 0.028, 0.0, 1.0)
+               * clamp((0.93 - lum) / 0.05, 0.0, 1.0);
+             float isDarkColored = clamp((0.50 - lum) / 0.08, 0.0, 1.0)
+               * clamp((chroma - 0.055) / 0.032, 0.0, 1.0);
+             float isMerlotBag = clamp(((r - g) - (g - b) - 0.042) / 0.026, 0.0, 1.0)
+               * clamp((0.68 - lum) / 0.10, 0.0, 1.0);
+             float lumFloor = mix(0.43, 0.27, clamp((0.048 - chroma) / 0.020, 0.0, 1.0));
+             return clamp((lum - lumFloor) / 0.10, 0.0, 1.0)
+               * (1.0 - max(isWarmSkin, max(isDarkColored, isMerlotBag)));
            }
            if (maskId == 5) {
-             float isSkin5 = clamp((r - g - 0.075) / 0.038, 0.0, 1.0)
-               * clamp((r - b - 0.145) / 0.042, 0.0, 1.0)
-               * clamp((lum - 0.30) / 0.08, 0.0, 1.0);
+             float isSkin5 = clamp((r - g - 0.068) / 0.034, 0.0, 1.0)
+               * clamp((r - b - 0.135) / 0.038, 0.0, 1.0)
+               * clamp((lum - 0.18) / 0.07, 0.0, 1.0);
              float isMerlot5 = clamp((r - g - 0.125) / 0.04, 0.0, 1.0);
              return clamp((lum - 0.13) / 0.05, 0.0, 1.0)
                * clamp((0.44 - lum) / 0.07, 0.0, 1.0)
@@ -1346,15 +1353,17 @@ export function Interactive3DAvatarStage({
                * clamp((lum - 0.14) / 0.06, 0.0, 1.0);
            }
            if (maskId == 10) {
-             if (g > b + 0.055 && (r - g) < 0.145) return 0.0;
+             float notWarmSkin10 = 1.0 - clamp((g - b - 0.045) / 0.030, 0.0, 1.0);
              return clamp((r - g - 0.045) / 0.055, 0.0, 1.0)
                * clamp((lum - 0.44) / 0.10, 0.0, 1.0)
-               * clamp((0.92 - lum) / 0.06, 0.0, 1.0);
+               * clamp((0.92 - lum) / 0.06, 0.0, 1.0)
+               * notWarmSkin10;
            }
            if (maskId == 11) {
-             if (g > b + 0.065 && lum > 0.35) return 0.0;
+             float notWarmSkin11 = 1.0 - clamp((g - b - 0.042) / 0.028, 0.0, 1.0);
              return clamp((r - g - 0.092) / 0.055, 0.0, 1.0)
-               * clamp((0.44 - lum) / 0.10, 0.0, 1.0);
+               * clamp((0.44 - lum) / 0.10, 0.0, 1.0)
+               * notWarmSkin11;
            }
            if (maskId == 12) {
              return clamp((r - b - 0.15) / 0.08, 0.0, 1.0)
@@ -1375,18 +1384,36 @@ export function Interactive3DAvatarStage({
            return 0.0;
          }
 
-         vec3 applyPrimaryShifts(vec3 sRgb, vec2 loc) {
+         float evalHumanSkinImmunity(vec3 c, float lum, float srcAlpha, vec2 loc) {
+           float faceLock = 1.0 - smoothstep(0.148, 0.172, loc.y);
+           float inNeck = (1.0 - smoothstep(0.232, 0.268, loc.y))
+             * (1.0 - smoothstep(0.085, 0.125, abs(loc.x - 0.478)));
+           float neckSkin = inNeck
+             * clamp((c.r - c.g - 0.045) / 0.024, 0.0, 1.0)
+             * clamp((c.r - c.b - 0.105) / 0.032, 0.0, 1.0);
+           float edgeHalo = 1.0 - smoothstep(0.90, 0.992, srcAlpha);
+           return clamp(max(max(faceLock, neckSkin), edgeHalo), 0.0, 1.0);
+         }
+
+         vec3 applyPrimaryShifts(vec3 sRgb, vec2 loc, float srcAlpha) {
            if (uShiftCount <= 0) return sRgb;
            for (int i = 0; i < 4; i++) {
              if (i >= uShiftCount) break;
              vec4 bnd = uShiftBounds[i];
-             if (loc.y >= bnd.x && loc.y <= bnd.y && loc.x >= bnd.z && loc.x <= bnd.w) {
+             float fy = smoothstep(bnd.x - 0.012, bnd.x + 0.012, loc.y)
+               * (1.0 - smoothstep(bnd.y - 0.012, bnd.y + 0.012, loc.y));
+             float fx = (bnd.z > 0.005 ? smoothstep(bnd.z - 0.022, bnd.z + 0.022, loc.x) : 1.0)
+               * (bnd.w < 0.995 ? (1.0 - smoothstep(bnd.w - 0.022, bnd.w + 0.022, loc.x)) : 1.0);
+             float boxW = fy * fx;
+             if (boxW > 0.004) {
                float mxC = max(sRgb.r, max(sRgb.g, sRgb.b));
                float mnC = min(sRgb.r, min(sRgb.g, sRgb.b));
                float chr = mxC - mnC;
                float lum = 0.299 * sRgb.r + 0.587 * sRgb.g + 0.114 * sRgb.b;
                int mId = int(uShiftMeta[i].x + 0.5);
-               float w = evalMaskWeight(mId, sRgb, lum, chr);
+               float w = evalMaskWeight(mId, sRgb, lum, chr)
+                 * boxW
+                 * (1.0 - evalHumanSkinImmunity(sRgb, lum, srcAlpha, loc));
                if (w > 0.008) {
                  float tLum = 0.299 * uShiftTarget[i].r + 0.587 * uShiftTarget[i].g + 0.114 * uShiftTarget[i].b;
                  bool darkToLight = tLum > uShiftMeta[i].y + 0.30;
@@ -1401,18 +1428,25 @@ export function Interactive3DAvatarStage({
            return sRgb;
          }
 
-         vec3 applyUpperShifts(vec3 sRgb, vec2 loc) {
+         vec3 applyUpperShifts(vec3 sRgb, vec2 loc, float srcAlpha) {
            if (uUpperShiftCount <= 0) return sRgb;
            for (int i = 0; i < 2; i++) {
              if (i >= uUpperShiftCount) break;
              vec4 bnd = uUpperShiftBounds[i];
-             if (loc.y >= bnd.x && loc.y <= bnd.y && loc.x >= bnd.z && loc.x <= bnd.w) {
+             float fy = smoothstep(bnd.x - 0.012, bnd.x + 0.012, loc.y)
+               * (1.0 - smoothstep(bnd.y - 0.012, bnd.y + 0.012, loc.y));
+             float fx = (bnd.z > 0.005 ? smoothstep(bnd.z - 0.022, bnd.z + 0.022, loc.x) : 1.0)
+               * (bnd.w < 0.995 ? (1.0 - smoothstep(bnd.w - 0.022, bnd.w + 0.022, loc.x)) : 1.0);
+             float boxW = fy * fx;
+             if (boxW > 0.004) {
                float mxC = max(sRgb.r, max(sRgb.g, sRgb.b));
                float mnC = min(sRgb.r, min(sRgb.g, sRgb.b));
                float chr = mxC - mnC;
                float lum = 0.299 * sRgb.r + 0.587 * sRgb.g + 0.114 * sRgb.b;
                int mId = int(uUpperShiftMeta[i].x + 0.5);
-               float w = evalMaskWeight(mId, sRgb, lum, chr);
+               float w = evalMaskWeight(mId, sRgb, lum, chr)
+                 * boxW
+                 * (1.0 - evalHumanSkinImmunity(sRgb, lum, srcAlpha, loc));
                if (w > 0.008) {
                  float tLum = 0.299 * uUpperShiftTarget[i].r + 0.587 * uUpperShiftTarget[i].g + 0.114 * uUpperShiftTarget[i].b;
                  bool darkToLight = tLum > uUpperShiftMeta[i].y + 0.30;
@@ -1494,7 +1528,7 @@ export function Interactive3DAvatarStage({
                bRgb = clamp((bRgb + (nRgb + s2Rgb + wRgb + eRgb) * amp) / (vec3(1.0) + 4.0 * amp), 0.0, 1.0);
              }
 
-             bRgb = applyPrimaryShifts(bRgb, sLoc);
+             bRgb = applyPrimaryShifts(bRgb, sLoc, cBase.a);
              float bA = cBase.a;
 
              if (uHasUpper > 0.5) {
@@ -1502,7 +1536,7 @@ export function Interactive3DAvatarStage({
                vec4 cUp = texture2D(uTexUpper, uvUp);
                vec3 rawURgb = cUp.a > 0.008 ? clamp(cUp.rgb / max(cUp.a, 0.004), 0.0, 1.0) : vec3(1.0);
                float rawLumU = 0.299 * rawURgb.r + 0.587 * rawURgb.g + 0.114 * rawURgb.b;
-               vec3 uRgb = applyUpperShifts(rawURgb, sLoc);
+               vec3 uRgb = applyUpperShifts(rawURgb, sLoc, cUp.a);
 
                float spY = uUpperSplice.x;
                float spF = uUpperSplice.y;
@@ -1596,7 +1630,7 @@ export function Interactive3DAvatarStage({
                stRgb = clamp((stRgb + (stN + stS + stW + stE) * stAmp) / (vec3(1.0) + 4.0 * stAmp), 0.0, 1.0);
              }
              if (uStudioPreColored < 0.5) {
-               stRgb = applyPrimaryShifts(stRgb, sLoc);
+               stRgb = applyPrimaryShifts(stRgb, sLoc, cSt.a);
              }
              finalRgb = stRgb;
              finalA = cSt.a;
@@ -2526,11 +2560,15 @@ export function Interactive3DAvatarStage({
             0,
             1
           );
+          const yawShiftX =
+            sh.xRange && studioMix < 0.5
+              ? -0.022 * Math.sin((exactDeg * Math.PI) / 180)
+              : 0;
           boundsArr[si * 4 + 2] = sh.xRange
-            ? clamp((sh.xRange[0] - ATLAS_ROI_X0) / ATLAS_ROI_W, 0, 1)
+            ? clamp((sh.xRange[0] + yawShiftX - ATLAS_ROI_X0) / ATLAS_ROI_W, 0, 1)
             : 0;
           boundsArr[si * 4 + 3] = sh.xRange
-            ? clamp((sh.xRange[1] - ATLAS_ROI_X0) / ATLAS_ROI_W, 0, 1)
+            ? clamp((sh.xRange[1] + yawShiftX - ATLAS_ROI_X0) / ATLAS_ROI_W, 0, 1)
             : 1;
         }
 
