@@ -49,7 +49,7 @@ const PROMO_RATES: Record<string, number> = {
 function isFootwearItem(title: string, slot?: string): boolean {
   return (
     slot === "shoes" ||
-    /\b(boot|heel|stiletto|slingback|sneaker|shoe|sandal|pump|loafer|flat)\b/i.test(
+    /\b(boot|heel|stiletto|slingback|sneaker|shoe|sandal|pump|loafer|flat|mule|wedge|platform)(?:s|es)?\b/i.test(
       title
     )
   );
@@ -58,7 +58,9 @@ function isFootwearItem(title: string, slot?: string): boolean {
 function isAccessoryOneSize(title: string, slot?: string): boolean {
   return (
     slot === "accessory" ||
-    /\b(bag|tote|clutch|purse|crossbody|shoulder|belt)\b/i.test(title)
+    /\b(bag|tote|clutch|purse|crossbody|shoulder|belt|wallet|scarf)(?:s|es)?\b/i.test(
+      title
+    )
   );
 }
 
