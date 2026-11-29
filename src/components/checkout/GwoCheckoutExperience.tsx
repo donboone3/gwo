@@ -91,10 +91,14 @@ export function GwoCheckoutExperience() {
     removeFromBag,
     updateBagItemSize,
     placeDropshipOrder,
+    shareMyClosetAndClaimBonus,
+    wearOutfitSet,
+    products,
     wornProducts,
     getSizeRec,
     user,
   } = useGwo();
+  const [sharedPurchaseCopied, setSharedPurchaseCopied] = useState(false);
 
   const [activeGateway, setActiveGateway] = useState<
     "square" | "stripe" | "direct"
@@ -638,13 +642,75 @@ export function GwoCheckoutExperience() {
               </div>
             </div>
 
+            {/* Social Closet Share Card: Share What You Bought & View Growing Closet */}
+            <div className="p-4 rounded-2xl bg-gradient-to-r from-[#FDF4F8] via-[#FAF7F9] to-[#F3F8F5] border border-[#EADAE2] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-[#141518]">
+                    Your Social Closet Just Leveled Up (+{confirmedReceipt.items.length}{" "}
+                    {confirmedReceipt.items.length === 1 ? "Piece" : "Pieces"} Owned)
+                  </p>
+                  <p className="text-[11px] text-[#5C6068]">
+                    Share what you just bought with friends or show off your growing 3D Closet (@{user?.username || "mila"}).
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  id="gwo-share-purchase-btn"
+                  onClick={async () => {
+                    const url = await shareMyClosetAndClaimBonus();
+                    const summaryNames = confirmedReceipt.items
+                      .slice(0, 3)
+                      .map((i) => formatCompactProductTitle(i.title, 26))
+                      .join(" + ");
+                    if (typeof navigator !== "undefined" && navigator.share) {
+                      await navigator
+                        .share({
+                          title: `${user?.displayName || "My"} 3D Closet on GWO`,
+                          text: `Just added ${summaryNames} to my 3D Closet on GWO — try my closet on your body:`,
+                          url,
+                        })
+                        .catch(() => undefined);
+                    }
+                    setSharedPurchaseCopied(true);
+                    setTimeout(() => setSharedPurchaseCopied(false), 3000);
+                  }}
+                  className="px-4 py-2 rounded-full bg-[#141518] hover:bg-[#27292E] text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#F9A8D4]" />
+                  {sharedPurchaseCopied
+                    ? "Copied Closet Share Link ✓"
+                    : "Share What I Bought"}
+                </button>
+
+                <Link
+                  href={`/u/${user?.username || "mila"}`}
+                  className="px-4 py-2 rounded-full bg-white hover:bg-[#FAF7F9] border border-[#DFC8D4] text-[#141518] text-[11px] font-bold inline-flex items-center gap-1.5 transition"
+                >
+                  View My Social Closet (@{user?.username || "mila"}) →
+                </Link>
+              </div>
+            </div>
+
             <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => router.push("/closet")}
+                onClick={() => {
+                  const prodMap = new Map(products.map((p) => [p.id, p]));
+                  const boughtProds = confirmedReceipt.items
+                    .map((i) => (i.productId ? prodMap.get(i.productId) : undefined))
+                    .filter((p): p is NonNullable<typeof p> => Boolean(p));
+                  if (boughtProds.length > 0) {
+                    wearOutfitSet(boughtProds);
+                  }
+                  router.push("/closet");
+                }}
                 className="w-full sm:w-auto px-6 py-3 rounded-full bg-[#9E2A5B] hover:bg-[#84204B] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
               >
-                <Sparkles className="w-3.5 h-3.5" /> Try On New Pieces in 3D Closet{" "}
+                <Sparkles className="w-3.5 h-3.5" /> Wear New Pieces in 3D Closet{" "}
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
               <button

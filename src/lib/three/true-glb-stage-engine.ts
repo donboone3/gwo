@@ -2,7 +2,6 @@
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { Garment3DSlotId, Product } from "../types";
 import { BodyScanDimensions } from "./body-scan-analyzer";
 import { Render3DVisualMode, Worn3DPieceSpec } from "./parametric-3d-engine";
@@ -16,11 +15,19 @@ import { ImmersiveLightingPresetId } from "../realism/master-avatar-clothing-rea
 const BASELINE_HEIGHT_M = 1.5748; // 62.0" (5'2") baseline avatar mesh height
 const INCH_TO_M = 0.0254;
 
+// Exact pixel layout constants matching our 2048x2048 Dual-Hemisphere Studio Avatar Atlas
+const AVATAR_ATLAS_W = 2048;
+const AVATAR_ATLAS_H = 2048;
+const AVATAR_HALF_W = 1024;
+const AVATAR_TOP_PAD = 64;
+const AVATAR_SPAN_H_PX = 1920;
+
 const gltfLoader = new GLTFLoader();
 const glbTemplateCache = new Map<string, THREE.Group>();
 const glbInflightMap = new Map<string, Promise<THREE.Group | null>>();
 const textureCache = new Map<string, Promise<THREE.Texture | null>>();
-let cachedDecolletageTexture: THREE.CanvasTexture | null = null;
+const avatarCustomTexCache = new Map<string, THREE.CanvasTexture>();
+const htmlImgCache = new Map<string, Promise<HTMLImageElement | null>>();
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
@@ -41,118 +48,319 @@ export function getAvatarGlbUrl(): string {
   return `${base}/models/glb/avatar_character.glb`;
 }
 
+export function loadHtmlImageSafe(url?: string | null): Promise<HTMLImageElement | null> {
+  if (!url || typeof Image === "undefined") return Promise.resolve(null);
+  const hit = htmlImgCache.get(url);
+  if (hit) return hit;
+
+  const p = new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image();
+    if (!url.startsWith("data:") && !url.startsWith("blob:")) {
+      img.crossOrigin = "anonymous";
+    }
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+  htmlImgCache.set(url, p);
+  return p;
+}
+
 /**
- * Generates a skin-matched upper-torso albedo texture from `avatar_character.glb`
- * whenever an upper garment (`top`, `dress`, or `outerwear`) is equipped so open V-neck
- * blazers, sweetheart corsets, and plunging slip dresses show 100% natural decolletage skin
- * with ZERO white bandeau peeking above necklines!
+ * Photorealistic Studio Albedo + 3D Contour & Fabric Micro-Sheen Material.
+ * Preserves 100% of true-to-life studio photography colors (zero grey IBL hair washout,
+ * zero greenish-yellow tone-mapping shift!) while adding subtle view-space 3D curvature
+ * shading and physically-motivated sheen on silk satin, patent, and calfskin leather.
  */
-function getOrBuildAvatarDecolletageTexture(
-  avatarTemplate: THREE.Group
-): THREE.CanvasTexture | null {
-  if (cachedDecolletageTexture) return cachedDecolletageTexture;
-  if (typeof document === "undefined") return null;
+export function createPhotorealStudioMaterial(params: {
+  map?: THREE.Texture | null;
+  fallbackHex?: string;
+  contourStrength?: number;
+  sheenStrength?: number;
+  shininess?: number;
+  wireframe?: boolean;
+  heatColor?: THREE.Color | null;
+  alphaTest?: number;
+  transparent?: boolean;
+}): THREE.MeshBasicMaterial {
+  const {
+    map,
+    fallbackHex = "#F4EFEA",
+    contourStrength = 0.08,
+    sheenStrength = 0.0,
+    shininess = 28.0,
+    wireframe = false,
+    heatColor = null,
+    alphaTest = 0,
+    transparent = false,
+  } = params;
+
+  const mat = new THREE.MeshBasicMaterial({
+    color: map ? new THREE.Color(0xffffff) : new THREE.Color(fallbackHex),
+    map: map || undefined,
+    side: THREE.DoubleSide,
+    wireframe,
+    alphaTest,
+    transparent,
+  });
+
+  if (heatColor) {
+    mat.color.lerp(heatColor, 0.52);
+  }
+
+  mat.customProgramCacheKey = () =>
+    `gwo-photoreal-v2-${contourStrength.toFixed(2)}-${sheenStrength.toFixed(2)}-${shininess.toFixed(0)}`;
+
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uContour = { value: contourStrength };
+    shader.uniforms.uSheen = { value: sheenStrength };
+    shader.uniforms.uShininess = { value: shininess };
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+varying vec3 vGwoViewNormal;`
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+vGwoViewNormal = normalize(normalMatrix * normal);`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+varying vec3 vGwoViewNormal;
+uniform float uContour;
+uniform float uSheen;
+uniform float uShininess;`
+      )
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+vec3 nrm = normalize(vGwoViewNormal);
+if (!gl_FrontFacing) nrm = -nrm;
+float keyDot = clamp(dot(nrm, normalize(vec3(0.22, 0.34, 0.91))) * 0.5 + 0.5, 0.0, 1.0);
+float rimVal = pow(1.0 - abs(nrm.z), 2.4);
+float studioShade = mix(1.0 - uContour, 1.0 + uContour * 0.42, keyDot) + rimVal * (uContour * 0.25);
+diffuseColor.rgb *= studioShade;
+if (uSheen > 0.001) {
+  float spec = pow(max(dot(nrm, normalize(vec3(0.16, 0.38, 0.91))), 0.0), uShininess);
+  diffuseColor.rgb += vec3(spec * uSheen);
+}`
+      );
+  };
+
+  return mat;
+}
+
+function isDefaultAvatarSkinHex(skinHex?: string): boolean {
+  if (!skinHex) return true;
+  const clean = skinHex.trim().toUpperCase();
+  return (
+    clean === "#D4A586" ||
+    clean === "#C69076" ||
+    clean === "#C89578" ||
+    clean === "#D19E82"
+  );
+}
+
+/**
+ * Builds the 2K photorealistic avatar texture for the current garment & customer state:
+ * 1) Replaces upper cream bandeau with natural skin when `hasAnyUpper` is equipped (so V-necks & corsets show real skin!).
+ * 2) Replaces lower cream bike-shorts with natural skin when `hasBottom || hasDress` is equipped.
+ * 3) Seamlessly projects customer's uploaded selfie (`faceOvalImg`) onto her 3D face region & gently adapts skin melanin (NEVER touching dark hair or eyes!).
+ */
+function getOrBuildPhotorealAvatarTexture(params: {
+  avatarTemplate: THREE.Group;
+  hasAnyUpper: boolean;
+  hasBottomOrDress: boolean;
+  faceOvalUrl?: string | null;
+  faceOvalImg?: HTMLImageElement | null;
+  skinToneHex?: string;
+}): THREE.Texture | null {
+  const {
+    avatarTemplate,
+    hasAnyUpper,
+    hasBottomOrDress,
+    faceOvalUrl,
+    faceOvalImg,
+    skinToneHex,
+  } = params;
 
   let baseMap: THREE.Texture | null = null;
-  let avatarGeom: THREE.BufferGeometry | null = null;
   avatarTemplate.traverse((obj) => {
     const m = obj as THREE.Mesh;
     if (m.isMesh && !baseMap) {
       const std = m.material as THREE.MeshStandardMaterial;
       if (std?.map?.image) {
         baseMap = std.map;
-        avatarGeom = m.geometry;
       }
     }
   });
 
-  if (!baseMap || !avatarGeom) return null;
+  if (!baseMap || typeof document === "undefined") return baseMap;
+
+  const customSkinActive = Boolean(
+    skinToneHex && (faceOvalUrl || !isDefaultAvatarSkinHex(skinToneHex))
+  );
+  if (!hasAnyUpper && !hasBottomOrDress && !faceOvalImg && !customSkinActive) {
+    (baseMap as THREE.Texture).colorSpace = THREE.SRGBColorSpace;
+    return baseMap;
+  }
+
+  const cacheKey = `${hasAnyUpper ? "U1" : "U0"}:${hasBottomOrDress ? "B1" : "B0"}:${
+    faceOvalUrl ? faceOvalUrl.slice(-36) : "defaultFace"
+  }:${customSkinActive ? skinToneHex : "baseSkin"}`;
+
+  const cached = avatarCustomTexCache.get(cacheKey);
+  if (cached) return cached;
+
   const img = (baseMap as THREE.Texture).image as
     | HTMLImageElement
     | HTMLCanvasElement
     | ImageBitmap;
-  const W = img.width || 1024;
-  const H = img.height || 1024;
-  if (!W || !H) return null;
+  const W = img.width || AVATAR_ATLAS_W;
+  const H = img.height || AVATAR_ATLAS_H;
+  if (!W || !H) return baseMap;
 
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
+  if (!ctx) return baseMap;
   ctx.drawImage(img as CanvasImageSource, 0, 0, W, H);
 
   const imgData = ctx.getImageData(0, 0, W, H);
   const px = imgData.data;
 
-  const pos = (avatarGeom as THREE.BufferGeometry).attributes
-    .position as THREE.BufferAttribute;
-  const uv = (avatarGeom as THREE.BufferGeometry).attributes
-    .uv as THREE.BufferAttribute;
+  const scaleY = H / AVATAR_ATLAS_H;
+  const topPad = AVATAR_TOP_PAD * scaleY;
+  const spanHPx = AVATAR_SPAN_H_PX * scaleY;
 
-  // Sample median collarbone/chest skin tone from yf in [0.77, 0.80], |x| < 0.045, z > 0.02
-  const skinSamplesR: number[] = [];
-  const skinSamplesG: number[] = [];
-  const skinSamplesB: number[] = [];
+  const yfToPy = (yf: number) =>
+    clamp(Math.round(topPad + spanHPx * (1.0 - yf)), 0, H - 1);
 
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const yf = pos.getY(i) / BASELINE_HEIGHT_M;
-    const z = pos.getZ(i);
-    if (yf > 0.77 && yf < 0.80 && Math.abs(x) < 0.045 && z > 0.02) {
-      const u = clamp(Math.round(uv.getX(i) * (W - 1)), 0, W - 1);
-      const v = clamp(Math.round(uv.getY(i) * (H - 1)), 0, H - 1);
-      const idx = (v * W + u) * 4;
-      if (px[idx] > 140 && px[idx] < 242) {
-        skinSamplesR.push(px[idx]);
-        skinSamplesG.push(px[idx + 1]);
-        skinSamplesB.push(px[idx + 2]);
+  // Sample natural collarbone skin median at yf=0.795 around Front panel midline (x = 512/2048 = W * 0.25)
+  const sampleY0 = yfToPy(0.802);
+  const sampleY1 = yfToPy(0.782);
+  const sR: number[] = [];
+  const sG: number[] = [];
+  const sB: number[] = [];
+  const frontMidX = Math.round(W * 0.25);
+  for (let y = sampleY0; y <= sampleY1; y++) {
+    for (let x = frontMidX - 38; x <= frontMidX + 38; x++) {
+      const off = (y * W + clamp(x, 0, W - 1)) * 4;
+      const r = px[off];
+      const g = px[off + 1];
+      const b = px[off + 2];
+      if (r > 135 && r < 235 && r > g && g >= b) {
+        sR.push(r);
+        sG.push(g);
+        sB.push(b);
       }
     }
   }
+  sR.sort((a, b) => a - b);
+  sG.sort((a, b) => a - b);
+  sB.sort((a, b) => a - b);
+  const mid = Math.floor(sR.length / 2);
+  const skinR = sR[mid] ?? 210;
+  const skinG = sG[mid] ?? 164;
+  const skinB = sB[mid] ?? 134;
 
-  skinSamplesR.sort((a, b) => a - b);
-  skinSamplesG.sort((a, b) => a - b);
-  skinSamplesB.sort((a, b) => a - b);
-  const mid = Math.floor(skinSamplesR.length / 2);
-  const skinR = skinSamplesR[mid] ?? 222;
-  const skinG = skinSamplesG[mid] ?? 182;
-  const skinB = skinSamplesB[mid] ?? 154;
-
-  // Replace white bandeau UV region (`yf in [0.65, 0.78]`) with natural shaded skin tone!
-  for (let i = 0; i < pos.count; i++) {
-    const yf = pos.getY(i) / BASELINE_HEIGHT_M;
-    const x = pos.getX(i);
-    if (yf > 0.65 && yf < 0.785 && Math.abs(x) < 0.145) {
-      const u0 = clamp(Math.round(uv.getX(i) * (W - 1)), 0, W - 1);
-      const v0 = clamp(Math.round(uv.getY(i) * (H - 1)), 0, H - 1);
-      for (let dy = -5; dy <= 5; dy++) {
-        const yy = clamp(v0 + dy, 0, H - 1);
-        for (let dx = -5; dx <= 5; dx++) {
-          const xx = clamp(u0 + dx, 0, W - 1);
-          const off = (yy * W + xx) * 4;
-          const r = px[off];
-          const g = px[off + 1];
-          const b = px[off + 2];
-          const luma = (r + g + b) / 3;
-          const sat = Math.max(r, g, b) - Math.min(r, g, b);
-          if (luma > 186 && sat < 38) {
-            const shade = clamp(luma / 244, 0.84, 0.98);
-            px[off] = clamp(Math.round(skinR * shade), 0, 255);
-            px[off + 1] = clamp(Math.round(skinG * shade), 0, 255);
-            px[off + 2] = clamp(Math.round(skinB * shade), 0, 255);
-          }
+  // Replace neutral cream undergarment pixels in covered bands so necklines & slits show pure skin!
+  const replaceCreamBand = (yfHigh: number, yfLow: number) => {
+    const yStart = yfToPy(yfHigh);
+    const yEnd = yfToPy(yfLow);
+    for (let y = yStart; y <= yEnd; y++) {
+      for (let x = 0; x < W; x++) {
+        const off = (y * W + x) * 4;
+        const r = px[off];
+        const g = px[off + 1];
+        const b = px[off + 2];
+        const luma = (r + g + b) / 3;
+        const sat = Math.max(r, g, b) - Math.min(r, g, b);
+        // Neutral cream studio bandeau/shorts have high luma (>175) and low chroma (<44), whereas dark hair has luma < 75!
+        if (luma > 172 && sat < 45) {
+          const shade = clamp(luma / 236, 0.84, 1.01);
+          px[off] = clamp(Math.round(skinR * shade), 0, 255);
+          px[off + 1] = clamp(Math.round(skinG * shade), 0, 255);
+          px[off + 2] = clamp(Math.round(skinB * shade), 0, 255);
         }
+      }
+    }
+  };
+
+  if (hasAnyUpper) {
+    replaceCreamBand(0.785, 0.645);
+  }
+  if (hasBottomOrDress) {
+    replaceCreamBand(0.644, 0.425);
+  }
+
+  // Gentle melanin-preserving skin adaptation ONLY when customer customized skinToneHex (never touches hair/eyes!)
+  if (customSkinActive && skinToneHex) {
+    const targetCol = new THREE.Color(skinToneHex);
+    const tr = targetCol.r * 255;
+    const tg = targetCol.g * 255;
+    const tb = targetCol.b * 255;
+    const gainR = clamp(tr / Math.max(60, skinR), 0.72, 1.24);
+    const gainG = clamp(tg / Math.max(60, skinG), 0.72, 1.24);
+    const gainB = clamp(tb / Math.max(60, skinB), 0.72, 1.24);
+
+    for (let i = 0; i < px.length; i += 4) {
+      const r = px[i];
+      const g = px[i + 1];
+      const b = px[i + 2];
+      const luma = (r + g + b) / 3;
+      const sat = Math.max(r, g, b) - Math.min(r, g, b);
+      // Warm skin mask: r > g >= b, medium luma (excludes black hair <70 and white teeth/eyes >235)
+      if (luma > 76 && luma < 232 && r > g + 10 && g >= b - 4 && sat > 22) {
+        const w = 0.48;
+        px[i] = clamp(Math.round(r * (1 - w + w * gainR)), 0, 255);
+        px[i + 1] = clamp(Math.round(g * (1 - w + w * gainG)), 0, 255);
+        px[i + 2] = clamp(Math.round(b * (1 - w + w * gainB)), 0, 255);
       }
     }
   }
 
   ctx.putImageData(imgData, 0, 0);
+
+  // Project customer's uploaded aligned selfie (`faceOvalImg`) onto the 3D Front head panel (cx = 512/2048 = W * 0.25)!
+  if (faceOvalImg && faceOvalImg.width > 16 && faceOvalImg.height > 16) {
+    const faceTopY = yfToPy(0.966);
+    const faceBotY = yfToPy(0.858);
+    const faceH = Math.max(24, faceBotY - faceTopY);
+    const faceW = Math.round(faceH * 0.80);
+    const faceCenterX = Math.round(W * 0.25);
+    ctx.save();
+    ctx.drawImage(
+      faceOvalImg,
+      Math.round(faceCenterX - faceW * 0.5),
+      faceTopY,
+      faceW,
+      faceH
+    );
+    ctx.restore();
+  }
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.flipY = (baseMap as THREE.Texture).flipY;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
-  cachedDecolletageTexture = tex;
+
+  if (avatarCustomTexCache.size > 18) {
+    const oldestKey = avatarCustomTexCache.keys().next().value;
+    if (oldestKey) {
+      avatarCustomTexCache.get(oldestKey)?.dispose();
+      avatarCustomTexCache.delete(oldestKey);
+    }
+  }
+  avatarCustomTexCache.set(cacheKey, tex);
   return tex;
 }
 
@@ -179,6 +387,10 @@ export async function loadGlbTemplateCached(
           for (const m of mats) {
             const std = m as THREE.MeshStandardMaterial;
             std.side = THREE.DoubleSide;
+            if (std.map) {
+              std.map.colorSpace = THREE.SRGBColorSpace;
+              std.map.anisotropy = 8;
+            }
           }
         }
       });
@@ -207,6 +419,7 @@ function loadTextureSafe(url?: string): Promise<THREE.Texture | null> {
       url,
       (tex) => {
         tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 8;
         tex.needsUpdate = true;
         resolve(tex);
       },
@@ -260,16 +473,17 @@ export function computeAvatarLandmarksM(
     shoulderYM: 1.268 * hScale,
     neckYM: 1.323 * hScale,
     wristYM: 0.765 * hScale,
-    shoulderHalfWidthM: 0.202 * shScale,
-    bustRadiusXM: 0.135 * bScale,
-    waistRadiusXM: 0.134 * wScale,
-    hipsRadiusXM: 0.136 * hipScale,
-    wristXM: 0.195 * shScale,
+    shoulderHalfWidthM: 0.188 * shScale,
+    bustRadiusXM: 0.128 * bScale,
+    waistRadiusXM: 0.118 * wScale,
+    hipsRadiusXM: 0.132 * hipScale,
+    wristXM: 0.178 * shScale,
   };
 }
 
 export interface EquippedSlotSummary {
   hasTop: boolean;
+  topIsOverWaist: boolean;
   topHasSleeves: boolean;
   hasBottom: boolean;
   bottomLengthType: "short_mini" | "midi" | "full";
@@ -282,20 +496,33 @@ export interface EquippedSlotSummary {
   shoesIsTallBoot: boolean;
 }
 
+export function isOverWaistStructuredTop(product?: Product | null): boolean {
+  if (!product) return false;
+  return /\b(corset|bustier|vest|ruched|off-shoulder|cardigan|peplum)\b/i.test(
+    `${product.title} ${product.silhouette || ""}`
+  );
+}
+
 export function summarizeEquippedSlots(
-  equippedBySlot: Partial<Record<Garment3DSlotId, Product>>
+  slotMapOrRecord:
+    | Map<Garment3DSlotId, Product>
+    | Partial<Record<Garment3DSlotId, Product>>
 ): EquippedSlotSummary {
-  const top = equippedBySlot.top;
-  const bot = equippedBySlot.bottom;
-  const drs = equippedBySlot.dress;
-  const out = equippedBySlot.outerwear;
-  const sho = equippedBySlot.shoes;
+  const getSlot = (k: Garment3DSlotId): Product | undefined =>
+    slotMapOrRecord instanceof Map ? slotMapOrRecord.get(k) : slotMapOrRecord[k];
+
+  const top = getSlot("top");
+  const bot = getSlot("bottom");
+  const drs = getSlot("dress");
+  const out = getSlot("outerwear");
+  const sho = getSlot("shoes");
 
   const botTitle = (bot?.title || "").toLowerCase();
   const botHem = bot?.fitMetadata?.hemLanding;
   const bottomLengthType: EquippedSlotSummary["bottomLengthType"] =
     botHem === "full-length" ||
-    /\b(trouser|pant|jean|denim|legging|pinstripe|cargo)\b/.test(botTitle)
+    botHem === "maxi" ||
+    /\b(trouser|pant|denim|jean|legging|cargo)\b/.test(botTitle)
       ? "full"
       : botHem === "midi" || /\bmidi\b/.test(botTitle)
       ? "midi"
@@ -313,6 +540,7 @@ export function summarizeEquippedSlots(
 
   return {
     hasTop: Boolean(top),
+    topIsOverWaist: isOverWaistStructuredTop(top),
     topHasSleeves: Boolean(
       top && /\b(off-shoulder|long-sleeve|sleeve|cardigan)\b/i.test(top.title)
     ),
@@ -331,22 +559,22 @@ export function summarizeEquippedSlots(
 }
 
 /**
- * Clones `avatar_character.glb`, parametrically morphs its 3D human anatomy to the
- * customer's 8-point `BodyScanDimensions`, and applies clean AAA-grade Triangle-Index
- * Occlusion Culling (`geometry.setIndex`) for covered garment zones — so visible hair,
- * collarbone skin, arms, hips, and legs remain 100% smooth and undistorted (zero creases,
- * zero shelves, zero poke-through)!
+ * Clones `avatar_character.glb` (2K dual-hemisphere studio photo mesh), morphs its 3D anatomy
+ * to the customer's 8-point `BodyScanDimensions`, projects any uploaded customer selfie (`faceOvalImg`),
+ * and applies clean Triangle-Index Occlusion Culling (`geometry.setIndex`) for covered garment zones.
  */
 export function buildParametricAvatarMesh(
   avatarTemplate: THREE.Group,
   dims: BodyScanDimensions,
   occ: EquippedSlotSummary,
-  visualMode: Render3DVisualMode
+  visualMode: Render3DVisualMode,
+  faceOvalUrl?: string | null,
+  faceOvalImg?: HTMLImageElement | null
 ): THREE.Group {
   const clone = avatarTemplate.clone(true);
   const totalHeightM = clamp(dims.heightInches, 56, 75) * INCH_TO_M;
   const hScale = totalHeightM / BASELINE_HEIGHT_M;
-  const headUniformScale = clamp(hScale, 0.93, 1.07);
+  const headUniformScale = clamp(hScale, 0.94, 1.06);
 
   const shScale = clamp((dims.shoulderInches || 14.6) / 14.6, 0.84, 1.24);
   const bScale = clamp(dims.bustInches / 32.25, 0.82, 1.38);
@@ -358,18 +586,21 @@ export function buildParametricAvatarMesh(
   const wScale = clamp(dims.waistInches / 27.0, 0.76, 1.44);
   const hipScale = clamp(dims.hipsInches / 34.0, 0.82, 1.44);
 
-  const skinColor = dims.skinToneHex ? new THREE.Color(dims.skinToneHex) : null;
-  const baseSkinRef = new THREE.Color("#D4A586");
-
   const hasLongSleeves = occ.hasOuterwear || occ.dressHasSleeves;
   const hasAnyUpper = occ.hasTop || occ.hasDress || occ.hasOuterwear;
-  const decolletageTex = hasAnyUpper
-    ? getOrBuildAvatarDecolletageTexture(avatarTemplate)
-    : null;
+  const hasBottomOrDress = occ.hasBottom || occ.hasDress;
+
+  const avatarTex = getOrBuildPhotorealAvatarTexture({
+    avatarTemplate,
+    hasAnyUpper,
+    hasBottomOrDress,
+    faceOvalUrl,
+    faceOvalImg,
+    skinToneHex: dims.skinToneHex,
+  });
 
   let legCullBottomYf = 1.0;
   if (occ.hasBottom) {
-    // Strictly inset 3cm INSIDE the garment hem so zero sawtooth boundary ever peeks out!
     legCullBottomYf =
       occ.bottomLengthType === "full"
         ? 0.115
@@ -389,24 +620,14 @@ export function buildParametricAvatarMesh(
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     mesh.geometry = mesh.geometry.clone();
-    const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
-    if (decolletageTex) {
-      mat.map = decolletageTex;
-    }
-    mat.roughness = 0.84;
-    mat.metalness = 0.0;
-    mat.side = THREE.DoubleSide;
-    mat.wireframe = visualMode === "xray";
 
-    if (skinColor) {
-      const tint = new THREE.Color(
-        clamp(skinColor.r / Math.max(0.2, baseSkinRef.r), 0.78, 1.18),
-        clamp(skinColor.g / Math.max(0.2, baseSkinRef.g), 0.78, 1.18),
-        clamp(skinColor.b / Math.max(0.2, baseSkinRef.b), 0.78, 1.18)
-      );
-      mat.color.lerp(tint, 0.35);
-    }
-    mesh.material = mat;
+    mesh.material = createPhotorealStudioMaterial({
+      map: avatarTex,
+      fallbackHex: "#D4A586",
+      contourStrength: 0.055,
+      sheenStrength: 0.0,
+      wireframe: visualMode === "xray",
+    });
 
     const pos = mesh.geometry.attributes.position as THREE.BufferAttribute;
     const arr = pos.array as Float32Array;
@@ -419,47 +640,51 @@ export function buildParametricAvatarMesh(
       let z = arr[i * 3 + 2];
       const yf = y / BASELINE_HEIGHT_M;
 
-      // --- 1. Minimal Deep-Interior Occlusion Mask & Seam Seat ---
       let cull = false;
 
-      // A) Footwear: cull default beige heel sole (`<0.068`); for tall knee boots, cull `<0.235` and center lower calf (`0.235..0.285`) cleanly into left/right boot shafts!
+      // A) Footwear: cull default beige heel sole (`<0.068`); for tall knee boots, cull `<0.235` and center lower calf (`0.235..0.285`) into boot shafts!
       if (occ.hasShoes) {
         const shoeTopYf = occ.shoesIsTallBoot ? 0.235 : 0.068;
         if (yf < shoeTopYf) {
           cull = true;
         } else if (occ.shoesIsTallBoot && yf < 0.285) {
           const wBoot = 1.0 - smoothstep(0.235, 0.285, yf);
-          const targetCalfX = x < 0 ? -0.082 : 0.088;
+          const targetCalfX = x < 0 ? -0.078 : 0.082;
           x = THREE.MathUtils.lerp(x, targetCalfX, 0.65 * wBoot);
-          z = THREE.MathUtils.lerp(z, -0.039, 0.65 * wBoot);
+          z = THREE.MathUtils.lerp(z, -0.036, 0.65 * wBoot);
         }
       }
 
-      // B) Long sleeves & outerwear shoulder seat: cull covered arm shaft & underarm bridge inside opaque sleeves while keeping hips/shorts (`|x| <= 0.164` below `yf = 0.615`), front V-neck chest, & emerging hands 100% intact!
+      // B) Long sleeves & outerwear shoulder seat
       if (hasLongSleeves) {
-        const armInnerMinX = yf < 0.615 ? 0.164 : 0.105;
+        const armInnerMinX = yf < 0.615 ? 0.156 : 0.102;
         if (Math.abs(x) > armInnerMinX && yf > 0.525 && yf < 0.785) {
           cull = true;
         }
-        if (Math.abs(x) > 0.066 && yf > 0.742 && yf < 0.844) {
+        if (Math.abs(x) > 0.064 && yf > 0.742 && yf < 0.844) {
           const wCap = smoothstep(0.742, 0.775, yf) * (1.0 - smoothstep(0.818, 0.844, yf));
-          y -= 0.062 * wCap;
-          x *= 1.0 - 0.17 * wCap;
+          y -= 0.058 * wCap;
+          x *= 1.0 - 0.16 * wCap;
         }
       }
 
-      // C) Covered mid-torso (`yf > 0.605`, safely above cropped jacket hems!) & hanging back hair inside closed outerwear body
+      // C) Covered mid-torso & back hair inside closed outerwear body (preserving front V-neck chest `z > 0.032, |x| < 0.085`!)
       if (occ.hasOuterwear) {
-        if (yf > 0.605 && yf < 0.745 && !(z > 0.035 && Math.abs(x) < 0.085)) {
+        if (yf > 0.605 && yf < 0.742 && !(z > 0.032 && Math.abs(x) < 0.085)) {
           cull = true;
         }
-        if (z < -0.095 && yf > 0.605 && yf < 0.780) {
+        if (z < -0.088 && yf > 0.605 && yf < 0.780) {
           cull = true;
         }
       }
 
-      // D) Covered shins/thighs deep inside full-length trousers or midi skirts (`yf in [legCullBottomYf, 0.50]`)
-      if (legCullBottomYf < 0.45 && Math.abs(x) < 0.135 && yf > legCullBottomYf && yf < 0.50) {
+      // C2) Covered upper-back spine behind tops/dresses (`yf in [0.615, 0.742], z < -0.035`) so corset/bodice backs stay 100% solid!
+      if ((occ.hasTop || occ.hasDress) && yf > 0.615 && yf < 0.742 && z < -0.035 && Math.abs(x) < 0.112) {
+        cull = true;
+      }
+
+      // D) Covered pelvis, outer hips, buttocks & legs inside bottoms or dresses (`|x| < 0.156` keeps bare arms/hands `|x| >= 0.160` 100% intact!)
+      if ((occ.hasBottom || occ.hasDress) && Math.abs(x) < 0.156 && yf > legCullBottomYf && yf < 0.625) {
         cull = true;
       }
 
@@ -467,7 +692,7 @@ export function buildParametricAvatarMesh(
         culledFlags[i] = 1;
       }
 
-      // --- 2. Smooth Parametric 8-Point Body-Scan Anatomical Morphing ---
+      // --- Smooth Parametric 8-Point Body-Scan Anatomical Morphing ---
       const wSh = gaussianBand(yf, 0.805, 0.045);
       const wBust = gaussianBand(yf, 0.725, 0.042);
       const wUb = gaussianBand(yf, 0.685, 0.032);
@@ -494,7 +719,7 @@ export function buildParametricAvatarMesh(
         bodyMorphMask *
           (wBust * (bScale - 1.0) * (z > 0 ? 1.18 : 0.65) +
             wUb * (ubScale - 1.0) * 0.65 +
-            wWaist * (wScale - 1.0) * 0.90 +
+            wWaist * (wScale - 1.0) * 0.9 +
             wHips * (hipScale - 1.0) * (z < 0 ? 1.12 : 0.85) +
             wThigh * (hipScale - 1.0) * 0.55);
 
@@ -513,7 +738,6 @@ export function buildParametricAvatarMesh(
       arr[i * 3 + 2] = z;
     }
 
-    // Filter index buffer to omit occluded triangles cleanly without stretching a single visible vertex!
     const indexAttr = mesh.geometry.getIndex();
     if (indexAttr) {
       const srcIdx = indexAttr.array;
@@ -538,8 +762,8 @@ export function buildParametricAvatarMesh(
 }
 
 /**
- * Builds a real, metric-calibrated Three.js PBR 3D garment mesh for brand-new client-only
- * URL Uploads & Store Pulls when running on a static host before `.glb` minting completes.
+ * Builds a photorealistic, alpha-silhouette contoured 3D garment mesh for brand-new URL Uploads
+ * ("One Piece Add") and Full Store Pulls from the product's front & back photography + sizeChartInches!
  */
 export async function buildParametricPbrGarmentMesh(
   rawProduct: Product,
@@ -549,7 +773,6 @@ export async function buildParametricPbrGarmentMesh(
   const spec = product.reconstruction3dSpec!;
   const slot = spec.slot;
   const dims = spec.metricDimensions;
-  const pbr = spec.pbrMaterial;
   const pack = spec.multiSourcePack;
 
   const szKey = selectedSize || "S";
@@ -560,212 +783,108 @@ export async function buildParametricPbrGarmentMesh(
   const bustCircM =
     dims.bustCircumferenceBySizeMeters?.[szKey] ||
     dims.bustCircumferenceBySizeMeters?.["S"] ||
-    0.87;
-  const waistCircM =
-    dims.waistCircumferenceBySizeMeters?.[szKey] ||
-    dims.waistCircumferenceBySizeMeters?.["S"] ||
-    0.69;
+    0.86;
   const hipsCircM =
     dims.hipsCircumferenceBySizeMeters?.[szKey] ||
     dims.hipsCircumferenceBySizeMeters?.["S"] ||
-    0.94;
+    0.92;
 
-  const frontTex = await loadTextureSafe(
-    pack.productImages[0] || product.imageUrl || pack.modelImages[0]
+  const frontUrl = pack.productImages[0] || product.imageUrl || pack.modelImages[0];
+  const backGallery = product.fitMetadata?.galleryImages?.find((g) =>
+    /\b(back|rear|reverse)\b/i.test(`${g.label} ${g.url}`)
   );
+  const backUrl = backGallery?.url || frontUrl;
 
-  const mat = new THREE.MeshPhysicalMaterial({
-    color: frontTex
-      ? new THREE.Color(0xffffff)
-      : new THREE.Color(product.colorHex || "#232122"),
-    map: frontTex || undefined,
-    roughness: clamp(pbr.roughness, 0.55, 0.94),
-    metalness: clamp(pbr.metalness, 0.0, 0.35),
-    sheen: pbr.sheen,
-    clearcoat: pbr.clearcoat * 0.35,
-    side: THREE.DoubleSide,
-  });
+  const [frontTex, backTex, frontImg] = await Promise.all([
+    loadTextureSafe(frontUrl),
+    loadTextureSafe(backUrl),
+    loadHtmlImageSafe(frontUrl),
+  ]);
 
-  const group = new THREE.Group();
+  const finish = spec.pbrMaterial.fabricFinish;
+  const sheen =
+    finish === "silk_satin"
+      ? 0.08
+      : finish === "patent_gloss" || finish === "metallic_foil"
+      ? 0.14
+      : finish === "calfskin_leather"
+      ? 0.06
+      : 0.0;
 
-  if (slot === "bag") {
-    const bodyGeo = new THREE.BoxGeometry(
-      dims.widthMeters,
-      dims.heightMeters * 0.62,
-      dims.depthMeters,
-      12,
-      12,
-      8
-    );
-    const pAttr = bodyGeo.attributes.position;
-    for (let i = 0; i < pAttr.count; i++) {
-      const x = pAttr.getX(i);
-      const y = pAttr.getY(i);
-      const z = pAttr.getZ(i);
-      const arch =
-        1.0 - 0.14 * Math.pow(x / Math.max(0.05, dims.widthMeters * 0.5), 2);
-      pAttr.setXYZ(i, x, y * arch, z * 0.92);
-    }
-    bodyGeo.computeVertexNormals();
-    const bodyMesh = new THREE.Mesh(bodyGeo, mat);
-    bodyMesh.position.y = -dims.heightMeters * 0.16;
-    group.add(bodyMesh);
+  // Build contoured 3D front + back shells with alpha-cutout precision so necklines, straps, buttons & hems match the exact product photo 1:1!
+  if (frontTex && frontImg && typeof document !== "undefined") {
+    const group = new THREE.Group();
+    const widthM =
+      slot === "bag"
+        ? dims.widthMeters
+        : slot === "shoes"
+        ? 0.21
+        : slot === "belt"
+        ? 0.26
+        : slot === "outerwear"
+        ? 0.43
+        : slot === "bottom"
+        ? clamp((hipsCircM / Math.PI) * 1.02, 0.26, 0.32)
+        : clamp((bustCircM / Math.PI) * 1.04, 0.27, 0.34);
 
-    const handleMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(product.colorHex || "#232122"),
-      roughness: 0.45,
-      metalness: 0.04,
-    });
-    const strapGeo = new THREE.TorusGeometry(
-      dims.widthMeters * 0.36,
-      0.0085,
-      10,
-      32,
-      Math.PI
-    );
-    const strap = new THREE.Mesh(strapGeo, handleMat);
-    strap.position.y = dims.heightMeters * 0.14;
-    group.add(strap);
-    return group;
-  }
+    const depthM =
+      slot === "bag"
+        ? Math.max(0.08, dims.depthMeters)
+        : slot === "belt"
+        ? 0.19
+        : slot === "shoes"
+        ? 0.22
+        : 0.21;
 
-  if (slot === "belt") {
-    const rX = (waistCircM / (2 * Math.PI)) * 1.08;
-    const rZ = (waistCircM / (2 * Math.PI)) * 0.86;
-    const beltGeo = new THREE.CylinderGeometry(1, 1, 0.032, 48, 1, true);
-    beltGeo.scale(rX, 1, rZ);
-    const beltMesh = new THREE.Mesh(beltGeo, mat);
-    group.add(beltMesh);
+    const segX = 36;
+    const segY = 44;
 
-    const buckleMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(product.accentHex || "#D4B475"),
-      roughness: 0.25,
-      metalness: 0.82,
-    });
-    const buckle = new THREE.Mesh(
-      new THREE.BoxGeometry(0.044, 0.038, 0.012),
-      buckleMat
-    );
-    buckle.position.set(0, 0, rZ + 0.004);
-    group.add(buckle);
-    return group;
-  }
-
-  if (slot === "shoes") {
-    for (const side of [-1, 1]) {
-      const footGroup = new THREE.Group();
-      const sole = new THREE.Mesh(
-        new THREE.BoxGeometry(0.078, 0.022, dims.depthMeters * 0.88),
-        mat
-      );
-      sole.position.set(0, 0.012, 0.02);
-      footGroup.add(sole);
-
-      const upperH = Math.max(0.06, dims.heightMeters - 0.02);
-      const upper = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.044, 0.04, upperH, 24, 4, true),
-        mat
-      );
-      upper.position.set(0, upperH * 0.5 + 0.018, -0.02);
-      footGroup.add(upper);
-
-      footGroup.position.x = side * 0.058;
-      group.add(footGroup);
-    }
-    return group;
-  }
-
-  const radialSegs = 56;
-  const heightSegs = 28;
-  const geo = new THREE.CylinderGeometry(
-    1,
-    1,
-    lengthM,
-    radialSegs,
-    heightSegs,
-    true
-  );
-  const pos = geo.attributes.position;
-  const uv = geo.attributes.uv;
-
-  const rBustX = (bustCircM / (2 * Math.PI)) * 1.14;
-  const rBustZ = (bustCircM / (2 * Math.PI)) * 0.86;
-  const rWaistX = (waistCircM / (2 * Math.PI)) * 1.12;
-  const rWaistZ = (waistCircM / (2 * Math.PI)) * 0.84;
-  const rHipsX = (hipsCircM / (2 * Math.PI)) * 1.15;
-  const rHipsZ = (hipsCircM / (2 * Math.PI)) * 0.86;
-
-  for (let i = 0; i < pos.count; i++) {
-    const x0 = pos.getX(i);
-    const y0 = pos.getY(i);
-    const z0 = pos.getZ(i);
-    const theta = Math.atan2(x0, z0);
-    const tFromTop = 0.5 - y0 / Math.max(0.05, lengthM);
-
-    let rx = rWaistX;
-    let rz = rWaistZ;
-    if (slot === "top" || slot === "outerwear") {
-      rx = THREE.MathUtils.lerp(
-        rBustX * 1.04,
-        rWaistX * 1.02,
-        smoothstep(0.15, 0.85, tFromTop)
-      );
-      rz = THREE.MathUtils.lerp(
-        rBustZ * 1.04,
-        rWaistZ * 1.02,
-        smoothstep(0.15, 0.85, tFromTop)
-      );
-    } else if (slot === "bottom") {
-      const flare = /wide|pleat|skirt/i.test(product.title) ? 1.24 : 1.02;
-      rx = THREE.MathUtils.lerp(
-        rWaistX,
-        rHipsX * flare,
-        smoothstep(0.0, 0.55, tFromTop)
-      );
-      rz = THREE.MathUtils.lerp(
-        rWaistZ,
-        rHipsZ * flare,
-        smoothstep(0.0, 0.55, tFromTop)
-      );
-    } else {
-      if (tFromTop < 0.35) {
-        const u = tFromTop / 0.35;
-        rx = THREE.MathUtils.lerp(rBustX, rWaistX, u);
-        rz = THREE.MathUtils.lerp(rBustZ, rWaistZ, u);
-      } else {
-        const u = (tFromTop - 0.35) / 0.65;
-        rx = THREE.MathUtils.lerp(rWaistX, rHipsX * 1.18, u);
-        rz = THREE.MathUtils.lerp(rWaistZ, rHipsZ * 1.12, u);
+    const makeCurvedShell = (tex: THREE.Texture, signZ: number) => {
+      const geo = new THREE.PlaneGeometry(widthM, lengthM, segX, segY);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const nx = clamp(x / Math.max(0.05, widthM * 0.5), -1, 1);
+        const ny = y / Math.max(0.05, lengthM * 0.5); // -1..+1
+        const waistDip = 1.0 - 0.10 * Math.exp(-ny * ny * 3.0);
+        const curveZ =
+          signZ *
+          (depthM * 0.5) *
+          waistDip *
+          Math.sqrt(Math.max(0.04, 1.0 - 0.88 * nx * nx));
+        pos.setZ(i, curveZ);
       }
-    }
+      if (signZ < 0) {
+        geo.rotateY(Math.PI);
+      }
+      geo.computeVertexNormals();
+      const mat = createPhotorealStudioMaterial({
+        map: tex,
+        fallbackHex: product.colorHex || "#232122",
+        contourStrength: 0.08,
+        sheenStrength: sheen,
+        alphaTest: 0.18,
+        transparent: true,
+      });
+      return new THREE.Mesh(geo, mat);
+    };
 
-    pos.setXYZ(i, Math.sin(theta) * rx, y0, Math.cos(theta) * rz);
-    const uProj = 0.5 + 0.42 * Math.sin(theta);
-    const vProj = clamp(1.0 - (tFromTop * 0.84 + 0.08), 0.02, 0.98);
-    uv.setXY(i, uProj, vProj);
-  }
-  geo.computeVertexNormals();
-  group.add(new THREE.Mesh(geo, mat));
-
-  if (slot === "outerwear") {
-    const shHalf =
-      (dims.shoulderWidthBySizeMeters?.[szKey] || 0.38) * 0.5 + 0.02;
-    for (const side of [-1, 1]) {
-      const sleeveGeo = new THREE.CylinderGeometry(
-        0.052,
-        0.044,
-        lengthM * 0.92,
-        20,
-        4,
-        true
-      );
-      const sleeve = new THREE.Mesh(sleeveGeo, mat);
-      sleeve.position.set(side * shHalf, -lengthM * 0.04, 0);
-      sleeve.rotation.z = side * -0.06;
-      group.add(sleeve);
-    }
+    group.add(makeCurvedShell(frontTex, 1));
+    group.add(makeCurvedShell(backTex || frontTex, -1));
+    return group;
   }
 
+  // Pure procedural fallback if image URL could not load
+  const fallbackMat = createPhotorealStudioMaterial({
+    map: frontTex,
+    fallbackHex: product.colorHex || "#232122",
+    contourStrength: 0.1,
+    sheenStrength: sheen,
+  });
+  const group = new THREE.Group();
+  const geo = new THREE.CylinderGeometry(0.14, 0.15, lengthM, 40, 16, true);
+  group.add(new THREE.Mesh(geo, fallbackMat));
   return group;
 }
 
@@ -786,9 +905,8 @@ function feelToHeatmapHex(feel?: ZoneFeel): number {
 }
 
 /**
- * Computes exact physical fabric roughness & metalness so bouclé tweed, wool, cotton,
- * and tailored suiting look authentically matte (never plastic-glossy), while satin,
- * patent leather, and 14k metallic items retain realistic sheen!
+ * Applies our Photorealistic Studio Albedo + Fabric Sheen Material to every `.glb` garment mesh
+ * so fabric colors match the real studio product photo 1:1 with realistic silk/leather/matte finish!
  */
 export function applyAuthenticFabricPbrToMesh(
   root: THREE.Object3D,
@@ -800,45 +918,54 @@ export function applyAuthenticFabricPbrToMesh(
   const finish = hydrated.reconstruction3dSpec!.pbrMaterial.fabricFinish;
   const cat = product.category;
 
-  let targetRough = 0.82;
-  let targetMetal = 0.0;
+  let contourStrength = 0.075;
+  let sheenStrength = 0.0;
+  let shininess = 28.0;
 
   if (finish === "metallic_foil" && (cat === "shoes" || cat === "accessory")) {
-    targetRough = 0.32;
-    targetMetal = 0.38;
+    contourStrength = 0.11;
+    sheenStrength = 0.18;
+    shininess = 36.0;
   } else if (finish === "patent_gloss") {
-    targetRough = 0.28;
-    targetMetal = 0.04;
+    contourStrength = 0.10;
+    sheenStrength = 0.16;
+    shininess = 42.0;
   } else if (finish === "calfskin_leather") {
-    targetRough = 0.48;
-    targetMetal = 0.02;
+    contourStrength = 0.09;
+    sheenStrength = 0.07;
+    shininess = 26.0;
   } else if (finish === "silk_satin") {
-    targetRough = 0.54;
-    targetMetal = 0.02;
+    contourStrength = 0.085;
+    sheenStrength = 0.065;
+    shininess = 22.0;
   } else if (finish === "boucle_tweed") {
-    targetRough = 0.90;
-    targetMetal = 0.0;
+    contourStrength = 0.065;
+    sheenStrength = 0.0;
   } else {
-    // matte_weave, denim_twill, knit_rib, tailored blazers/trousers
-    targetRough = 0.85;
-    targetMetal = 0.0;
+    contourStrength = 0.075;
+    sheenStrength = 0.0;
   }
 
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh || !mesh.material) return;
-    const m = (mesh.material as THREE.MeshStandardMaterial).clone();
-    m.side = THREE.DoubleSide;
-    m.roughness = targetRough;
-    m.metalness = targetMetal;
-    m.roughnessMap = null;
-    m.metalnessMap = null;
-    m.wireframe = visualMode === "xray";
-    if (heatColor) {
-      m.color.lerp(heatColor, 0.58);
-      m.emissive = heatColor.clone().multiplyScalar(0.16);
+    const prevMat = mesh.material as THREE.MeshStandardMaterial;
+    const prevMap = prevMat.map || null;
+    if (prevMap) {
+      prevMap.colorSpace = THREE.SRGBColorSpace;
+      prevMap.anisotropy = 8;
     }
-    mesh.material = m;
+    mesh.material = createPhotorealStudioMaterial({
+      map: prevMap,
+      fallbackHex: product.colorHex || "#232122",
+      contourStrength,
+      sheenStrength,
+      shininess,
+      wireframe: visualMode === "xray",
+      heatColor,
+      alphaTest: prevMat.alphaTest || 0,
+      transparent: prevMat.transparent || false,
+    });
   });
 }
 
@@ -870,18 +997,28 @@ export function calibrateAndMountGarmentMeshOnAvatar(params: {
   const mDims = hydrated.reconstruction3dSpec!.metricDimensions;
   const titleLower = product.title.toLowerCase();
 
-  // Size-step ratio relative to customer's recommended fit size (so Size XL on an XL body = 1.00 tailored fit,
-  // while sizing up/down from recommended size visibly loosens/tightens ease!)
   const recSz = fitReport?.recommendedSize || "S";
   const sz = selectedSize || recSz;
 
-  const refBustM = mDims.bustCircumferenceBySizeMeters?.[recSz] || mDims.bustCircumferenceBySizeMeters?.["S"] || 0.87;
+  const refBustM =
+    mDims.bustCircumferenceBySizeMeters?.[recSz] ||
+    mDims.bustCircumferenceBySizeMeters?.["S"] ||
+    0.87;
   const selBustM = mDims.bustCircumferenceBySizeMeters?.[sz] || refBustM;
-  const refWaistM = mDims.waistCircumferenceBySizeMeters?.[recSz] || mDims.waistCircumferenceBySizeMeters?.["S"] || 0.69;
+  const refWaistM =
+    mDims.waistCircumferenceBySizeMeters?.[recSz] ||
+    mDims.waistCircumferenceBySizeMeters?.["S"] ||
+    0.69;
   const selWaistM = mDims.waistCircumferenceBySizeMeters?.[sz] || refWaistM;
-  const refHipsM = mDims.hipsCircumferenceBySizeMeters?.[recSz] || mDims.hipsCircumferenceBySizeMeters?.["S"] || 0.94;
+  const refHipsM =
+    mDims.hipsCircumferenceBySizeMeters?.[recSz] ||
+    mDims.hipsCircumferenceBySizeMeters?.["S"] ||
+    0.94;
   const selHipsM = mDims.hipsCircumferenceBySizeMeters?.[sz] || refHipsM;
-  const refLenM = mDims.lengthBySizeMeters?.[recSz] || mDims.lengthBySizeMeters?.["S"] || mDims.heightMeters;
+  const refLenM =
+    mDims.lengthBySizeMeters?.[recSz] ||
+    mDims.lengthBySizeMeters?.["S"] ||
+    mDims.heightMeters;
   const selLenM = mDims.lengthBySizeMeters?.[sz] || refLenM;
 
   const sizeWidthRatio = clamp(
@@ -891,9 +1028,9 @@ export function calibrateAndMountGarmentMeshOnAvatar(params: {
       ? selWaistM / Math.max(0.4, refWaistM)
       : selBustM / Math.max(0.4, refBustM),
     0.88,
-    1.22
+    1.20
   );
-  const sizeLenRatio = clamp(selLenM / Math.max(0.1, refLenM), 0.92, 1.14);
+  const sizeLenRatio = clamp(selLenM / Math.max(0.1, refLenM), 0.92, 1.12);
 
   const shBodyScale = clamp((dims.shoulderInches || 14.6) / 14.6, 0.86, 1.24);
   const bustBodyScale = clamp(dims.bustInches / 32.25, 0.84, 1.36);
@@ -913,12 +1050,20 @@ export function calibrateAndMountGarmentMeshOnAvatar(params: {
 
   applyAuthenticFabricPbrToMesh(instance, product, visualMode, heatColor);
 
+  const isOverWaistTop = slot === "top" && isOverWaistStructuredTop(product);
   const needsUnderOuterwearTuck =
     occ.hasOuterwear && (slot === "top" || slot === "dress");
   const needsUnderWaistbandTuck =
-    occ.hasBottom && slot === "top" && !/\bcorset\b/i.test(titleLower);
+    occ.hasBottom && slot === "top" && !isOverWaistTop;
+  // Crucial: when a structured corset/vest sits OVER a trouser/skirt, tuck the top 20% waistband of the bottom cleanly UNDER the corset!
+  const needsBottomWaistTuckUnderCorset =
+    slot === "bottom" && occ.hasTop && occ.topIsOverWaist;
 
-  if (needsUnderOuterwearTuck || needsUnderWaistbandTuck) {
+  if (
+    needsUnderOuterwearTuck ||
+    needsUnderWaistbandTuck ||
+    needsBottomWaistTuckUnderCorset
+  ) {
     instance.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -946,8 +1091,14 @@ export function calibrateAndMountGarmentMeshOnAvatar(params: {
 
         if (needsUnderWaistbandTuck && relY < 0.34) {
           const wTuck = 1.0 - smoothstep(0.18, 0.36, relY);
-          x *= 1.0 - 0.12 * wTuck;
-          z *= 1.0 - 0.12 * wTuck;
+          x *= 1.0 - 0.13 * wTuck;
+          z *= 1.0 - 0.14 * wTuck;
+        }
+
+        if (needsBottomWaistTuckUnderCorset && relY > 0.88 && Math.abs(x) < 0.105) {
+          const wUnderCorset = smoothstep(0.88, 0.98, relY) * (1.0 - smoothstep(0.075, 0.105, Math.abs(x)));
+          z *= 1.0 - 0.16 * wUnderCorset;
+          z -= 0.012 * wUnderCorset;
         }
 
         arr[i * 3] = x;
@@ -963,53 +1114,70 @@ export function calibrateAndMountGarmentMeshOnAvatar(params: {
 
   if (slot === "outerwear") {
     const isLongCoat = occ.outerwearIsLongCoat;
-    const minOuterSpanX = 0.515 * Math.max(shBodyScale, bustBodyScale * 0.96, hipsBodyScale * 0.92) * sizeWidthRatio;
-    const minOuterDepthZ = 0.342 * Math.max(bustBodyScale, waistBodyScale, hipsBodyScale * 0.95) * sizeWidthRatio;
-    const sx = Math.max(size.x * 1.05, minOuterSpanX) / Math.max(0.12, size.x);
-    const szScale = Math.max(size.z * 1.22, minOuterDepthZ) / Math.max(0.10, size.z);
-    const sy = hScale * sizeLenRatio * 1.04;
+    const targetOuterSpanX =
+      0.455 *
+      Math.max(shBodyScale, bustBodyScale * 0.95, hipsBodyScale * 0.90) *
+      sizeWidthRatio;
+    const minOuterDepthZ =
+      0.320 *
+      Math.max(bustBodyScale, waistBodyScale, hipsBodyScale * 0.95) *
+      sizeWidthRatio;
+    const sx =
+      clamp(targetOuterSpanX / Math.max(0.12, size.x), 0.84, 1.16);
+    const szScale =
+      Math.max(size.z * 1.18, minOuterDepthZ) / Math.max(0.10, size.z);
+    const sy = hScale * sizeLenRatio * 1.02;
     wrapper.scale.set(sx, sy, szScale);
 
-    const topTargetY = landmarks.shoulderYM + 0.096 * hScale;
+    const topTargetY = landmarks.shoulderYM + 0.082 * hScale;
     const halfH = size.y * 0.5 * sy;
-    wrapper.position.set(0, topTargetY - halfH, 0.012);
+    wrapper.position.set(0, topTargetY - halfH, 0.014);
     if (isLongCoat) {
-      wrapper.position.y = landmarks.shoulderYM + 0.086 * hScale - halfH;
+      wrapper.position.y = landmarks.shoulderYM + 0.076 * hScale - halfH;
     }
     return wrapper;
   }
 
   if (slot === "top") {
     const isOffShoulder = /\b(off-shoulder|ruched)\b/.test(titleLower);
-    const isCorset = /\bcorset\b/.test(titleLower);
-    const minTopWidthX = (isOffShoulder ? 0.465 : 0.312) * Math.max(bustBodyScale, waistBodyScale * 0.94) * sizeWidthRatio;
-    const minTopDepthZ = (isCorset ? 0.328 : 0.312) * Math.max(bustBodyScale, waistBodyScale * 0.94) * sizeWidthRatio;
-    const sx = Math.max(size.x * 1.03, minTopWidthX) / Math.max(0.12, size.x);
-    const szScale = Math.max(size.z * 1.16, minTopDepthZ) / Math.max(0.10, size.z);
-    const sy = hScale * sizeLenRatio * 1.02;
+    const bodyEnv = Math.max(bustBodyScale, waistBodyScale * 0.94);
+    const targetTopWidthX =
+      (isOffShoulder ? 0.415 : 0.294) * bodyEnv * sizeWidthRatio;
+    const minTopDepthZ =
+      (isOverWaistTop ? 0.332 : 0.302) * bodyEnv * sizeWidthRatio;
+    const sx = clamp(targetTopWidthX / Math.max(0.12, size.x), 0.86, 1.14);
+    const szScale =
+      Math.max(size.z * 1.18, minTopDepthZ) / Math.max(0.10, size.z);
+    const sy = hScale * sizeLenRatio * 1.01;
     wrapper.scale.set(sx, sy, szScale);
 
     const topAnchorY = isOffShoulder
-      ? landmarks.bustYM + 0.115 * hScale
-      : landmarks.shoulderYM + 0.054 * hScale;
+      ? landmarks.bustYM + 0.110 * hScale
+      : landmarks.shoulderYM + 0.048 * hScale;
     const halfH = size.y * 0.5 * sy;
-    wrapper.position.set(0, topAnchorY - halfH, isCorset ? 0.024 : 0.012);
+    wrapper.position.set(
+      0,
+      topAnchorY - halfH,
+      isOverWaistTop ? 0.018 : 0.010
+    );
     return wrapper;
   }
 
   if (slot === "dress") {
     const hasShoulders = /\b(blazer|tuxedo)\b/.test(titleLower);
     const bodyEnv = Math.max(bustBodyScale, hipsBodyScale);
-    const minDressWidthX = (hasShoulders ? 0.502 : 0.335) * bodyEnv * sizeWidthRatio;
+    const targetDressWidthX =
+      (hasShoulders ? 0.448 : 0.324) * bodyEnv * sizeWidthRatio;
     const minDressDepthZ = 0.312 * bodyEnv * sizeWidthRatio;
-    const sx = Math.max(size.x * 1.02, minDressWidthX) / Math.max(0.12, size.x);
-    const szScale = Math.max(size.z * 1.14, minDressDepthZ) / Math.max(0.10, size.z);
+    const sx = clamp(targetDressWidthX / Math.max(0.12, size.x), 0.88, 1.16);
+    const szScale =
+      Math.max(size.z * 1.16, minDressDepthZ) / Math.max(0.10, size.z);
     const sy = hScale * sizeLenRatio;
     wrapper.scale.set(sx, sy, szScale);
 
     const topAnchorY = hasShoulders
-      ? landmarks.shoulderYM + 0.070 * hScale
-      : landmarks.shoulderYM + 0.048 * hScale;
+      ? landmarks.shoulderYM + 0.062 * hScale
+      : landmarks.shoulderYM + 0.044 * hScale;
     const halfH = size.y * 0.5 * sy;
     wrapper.position.set(0, topAnchorY - halfH, 0.012);
     return wrapper;
@@ -1017,15 +1185,17 @@ export function calibrateAndMountGarmentMeshOnAvatar(params: {
 
   if (slot === "bottom") {
     const lowEnv = Math.max(waistBodyScale * 0.92, hipsBodyScale);
-    const minBotWidthX = 0.325 * lowEnv * sizeWidthRatio;
-    const minBotDepthZ = 0.282 * lowEnv * sizeWidthRatio;
-    const sx = Math.max(size.x * 1.02, minBotWidthX) / Math.max(0.12, size.x);
-    const szScale = Math.max(size.z * 1.12, minBotDepthZ) / Math.max(0.10, size.z);
+    const targetBotWidthX = 0.318 * lowEnv * sizeWidthRatio;
+    const minBotDepthZ = 0.295 * lowEnv * sizeWidthRatio;
+    const sx = clamp(targetBotWidthX / Math.max(0.12, size.x), 0.78, 1.15);
+    const szScale =
+      Math.max(size.z * 1.14, minBotDepthZ) / Math.max(0.10, size.z);
     let sy = hScale * sizeLenRatio;
     const topWaistY = landmarks.waistYM + 0.012 * hScale;
 
     if (occ.bottomLengthType === "full") {
-      const targetSpanM = Math.max(0.65, topWaistY - 0.052 * hScale) * sizeLenRatio;
+      const targetSpanM =
+        Math.max(0.65, topWaistY - 0.042 * hScale) * sizeLenRatio;
       sy = targetSpanM / Math.max(0.25, size.y);
     }
     wrapper.scale.set(sx, sy, szScale);
@@ -1037,7 +1207,6 @@ export function calibrateAndMountGarmentMeshOnAvatar(params: {
   if (slot === "shoes") {
     const isBoot = occ.shoesIsTallBoot || /\bboots?\b/i.test(titleLower);
     if (isBoot) {
-      // Undo initial bounding-box centering so raw Y=0 sole floor is preserved, and align disjoint left/right boot shafts onto her calves (`-0.082, -0.038` and `+0.088, -0.039`)!
       instance.position.set(0, 0, 0);
       instance.rotation.set(0, 0, 0);
       instance.traverse((obj) => {
@@ -1046,18 +1215,28 @@ export function calibrateAndMountGarmentMeshOnAvatar(params: {
         mesh.geometry = mesh.geometry.clone();
         const pos = mesh.geometry.attributes.position as THREE.BufferAttribute;
         const arr = pos.array as Float32Array;
-        let lSumX = 0, lSumZ = 0, lCnt = 0;
-        let rSumX = 0, rSumZ = 0, rCnt = 0;
+        let lSumX = 0,
+          lSumZ = 0,
+          lCnt = 0;
+        let rSumX = 0,
+          rSumZ = 0,
+          rCnt = 0;
         let minY = Infinity;
         for (let i = 0; i < pos.count; i++) {
           const x = arr[i * 3];
           const y = arr[i * 3 + 1];
           const z = arr[i * 3 + 2];
           if (y < minY) minY = y;
-          // Measure upper calf shaft centers (`y > 0.24m`) so forward toes don't skew leg alignment!
           if (y > 0.24) {
-            if (x < -0.002) { lSumX += x; lSumZ += z; lCnt++; }
-            else { rSumX += x; rSumZ += z; rCnt++; }
+            if (x < -0.002) {
+              lSumX += x;
+              lSumZ += z;
+              lCnt++;
+            } else {
+              rSumX += x;
+              rSumZ += z;
+              rCnt++;
+            }
           }
         }
         const lCx = lCnt > 0 ? lSumX / lCnt : -0.0877;
@@ -1070,23 +1249,24 @@ export function calibrateAndMountGarmentMeshOnAvatar(params: {
           const y = arr[i * 3 + 1] + baseShiftY;
           const z = arr[i * 3 + 2];
           if (x < -0.002) {
-            const dx = (x - lCx) * 1.22;
-            const dz = (z - lCz) * 1.18;
-            arr[i * 3] = -0.082 + dx;
+            const dx = (x - lCx) * 1.18;
+            const dz = (z - lCz) * 1.15;
+            arr[i * 3] = -0.078 + dx;
             arr[i * 3 + 1] = y;
-            arr[i * 3 + 2] = -0.038 + dz;
+            arr[i * 3 + 2] = -0.036 + dz;
           } else {
-            const dx = (x - rCx) * 1.22;
-            const dz = (z - rCz) * 1.18;
-            arr[i * 3] = 0.088 + dx;
+            const dx = (x - rCx) * 1.18;
+            const dz = (z - rCz) * 1.15;
+            arr[i * 3] = 0.082 + dx;
             arr[i * 3 + 1] = y;
-            arr[i * 3 + 2] = -0.039 + dz;
+            arr[i * 3 + 2] = -0.036 + dz;
           }
         }
         pos.needsUpdate = true;
         mesh.geometry.computeVertexNormals();
       });
-      const xzScale = clamp(hipsBodyScale, 0.94, 1.16) * clamp(sizeWidthRatio, 0.94, 1.08);
+      const xzScale =
+        clamp(hipsBodyScale, 0.94, 1.14) * clamp(sizeWidthRatio, 0.94, 1.08);
       wrapper.scale.set(xzScale, hScale * 0.99, xzScale);
       wrapper.position.set(0, 0, 0);
       return wrapper;
@@ -1101,46 +1281,50 @@ export function calibrateAndMountGarmentMeshOnAvatar(params: {
     instance.position.sub(rotCenter);
     instance.position.y += rotSize.y * 0.5;
 
-    const targetFootSpanX = 0.215 * clamp(hipsBodyScale, 0.92, 1.12);
-    const sx = clamp(targetFootSpanX / Math.max(0.10, rotSize.x), 0.72, 1.48);
-    const sy = clamp(sx, 0.85, 1.15);
-    const szScale = clamp(0.245 / Math.max(0.10, rotSize.z), 0.75, 1.38);
+    const targetFootSpanX = 0.198 * clamp(hipsBodyScale, 0.92, 1.12);
+    const sx = clamp(targetFootSpanX / Math.max(0.10, rotSize.x), 0.72, 1.38);
+    const sy = clamp(sx, 0.85, 1.10);
+    // When wearing full-length trousers, keep back heel counter tucked under trouser hem (`z = +0.006m`) so only pointed toes & stiletto tip peek out!
+    const underFullPants = occ.hasBottom && occ.bottomLengthType === "full";
+    const szScale = clamp((underFullPants ? 0.205 : 0.232) / Math.max(0.10, rotSize.z), 0.72, 1.32);
     wrapper.scale.set(sx, sy, szScale);
-    wrapper.position.set(0, 0, -0.015);
+    wrapper.position.set(0, 0, underFullPants ? 0.008 : -0.010);
     return wrapper;
   }
 
   if (slot === "belt") {
-    const targetW = landmarks.waistRadiusXM * 2.22 * sizeWidthRatio;
-    const targetD = landmarks.waistRadiusXM * 1.88 * sizeWidthRatio;
+    const targetW = landmarks.waistRadiusXM * 2.30 * sizeWidthRatio;
+    const targetD = landmarks.waistRadiusXM * 2.02 * sizeWidthRatio;
     const sx = targetW / Math.max(0.10, size.x);
     const szScale = targetD / Math.max(0.10, size.z);
     wrapper.scale.set(sx, 0.42, szScale);
-    wrapper.position.set(0, landmarks.waistYM + 0.008 * hScale, 0.006);
+    wrapper.position.set(0, landmarks.waistYM + 0.008 * hScale, 0.008);
     return wrapper;
   }
 
-  // `slot === "bag"`
+  // `slot === "bag"`: Anchor directly onto her shoulder seam or into her manicured hand (NEVER floating in air!)
   const isHandCarry =
     /\b(tote|mini bag|top-handle|clutch)\b/.test(titleLower) &&
     !/\b(shoulder|crescent|crossbody)\b/.test(titleLower);
+  const maxBagDim = Math.max(size.x, size.y);
 
   if (isHandCarry) {
-    wrapper.scale.setScalar(0.88);
-    instance.rotation.y = 0.25;
+    const handScale = maxBagDim > 0.34 ? 0.56 : 0.76;
+    wrapper.scale.setScalar(handScale);
+    instance.rotation.y = 0.22;
     wrapper.position.set(
-      -(landmarks.wristXM + 0.055),
-      landmarks.wristYM - size.y * 0.42,
-      0.035
+      -(landmarks.wristXM * 0.92),
+      landmarks.wristYM + 0.022 * hScale - size.y * handScale * 0.48,
+      0.036
     );
   } else {
-    const bagScale = size.x > 0.38 ? 0.56 : 0.82;
+    const bagScale = maxBagDim > 0.35 ? 0.52 : 0.72;
     wrapper.scale.setScalar(bagScale);
-    instance.rotation.y = -Math.PI * 0.45;
+    instance.rotation.y = -0.38;
     wrapper.position.set(
-      -(landmarks.shoulderHalfWidthM + 0.022),
-      landmarks.shoulderYM - size.y * bagScale * 0.46,
-      0.015
+      -(landmarks.shoulderHalfWidthM * 0.77),
+      landmarks.shoulderYM + 0.018 * hScale - size.y * bagScale * 0.48,
+      0.030
     );
   }
   return wrapper;
@@ -1155,41 +1339,41 @@ export function applyStudioLightingMood(
 ): void {
   switch (presetId) {
     case "golden_atelier":
-      keyLight.color.setHex(0xfff1dc);
-      keyLight.intensity = 1.25;
-      fillLight.color.setHex(0xfce7f3);
-      fillLight.intensity = 0.55;
-      rimLight.color.setHex(0xffdfa8);
-      rimLight.intensity = 0.72;
-      renderer.toneMappingExposure = 1.08;
+      keyLight.color.setHex(0xfff4e4);
+      keyLight.intensity = 1.05;
+      fillLight.color.setHex(0xfef2f8);
+      fillLight.intensity = 0.50;
+      rimLight.color.setHex(0xffe4b5);
+      rimLight.intensity = 0.55;
+      renderer.toneMappingExposure = 1.02;
       break;
     case "runway_spotlight":
       keyLight.color.setHex(0xffffff);
-      keyLight.intensity = 1.45;
-      fillLight.color.setHex(0xeef2ff);
-      fillLight.intensity = 0.38;
+      keyLight.intensity = 1.15;
+      fillLight.color.setHex(0xf1f5f9);
+      fillLight.intensity = 0.42;
       rimLight.color.setHex(0xffffff);
-      rimLight.intensity = 0.92;
-      renderer.toneMappingExposure = 1.1;
+      rimLight.intensity = 0.65;
+      renderer.toneMappingExposure = 1.03;
       break;
     case "evening_soiree":
-      keyLight.color.setHex(0xffe8d6);
-      keyLight.intensity = 1.18;
-      fillLight.color.setHex(0xf5d0fe);
-      fillLight.intensity = 0.48;
-      rimLight.color.setHex(0xfbbf24);
-      rimLight.intensity = 0.8;
-      renderer.toneMappingExposure = 1.04;
+      keyLight.color.setHex(0xffedd5);
+      keyLight.intensity = 1.02;
+      fillLight.color.setHex(0xfaf5ff);
+      fillLight.intensity = 0.46;
+      rimLight.color.setHex(0xfde68a);
+      rimLight.intensity = 0.58;
+      renderer.toneMappingExposure = 1.0;
       break;
     case "editorial_daylight":
     default:
       keyLight.color.setHex(0xffffff);
-      keyLight.intensity = 1.08;
+      keyLight.intensity = 1.0;
       fillLight.color.setHex(0xf8fafc);
-      fillLight.intensity = 0.62;
+      fillLight.intensity = 0.55;
       rimLight.color.setHex(0xfdf2f8);
-      rimLight.intensity = 0.55;
-      renderer.toneMappingExposure = 1.04;
+      rimLight.intensity = 0.45;
+      renderer.toneMappingExposure = 1.0;
       break;
   }
 }
@@ -1207,8 +1391,8 @@ export function buildAnatomicalMeasurementRings(
     },
     {
       y: landmarks.waistYM,
-      rx: landmarks.waistRadiusXM * 1.15,
-      rz: landmarks.waistRadiusXM * 0.94,
+      rx: landmarks.waistRadiusXM * 1.16,
+      rz: landmarks.waistRadiusXM * 0.96,
       hex: 0x10b981,
     },
     {
@@ -1237,21 +1421,21 @@ export function buildAnatomicalMeasurementRings(
   return group;
 }
 
-export function createSoftGroundShadowMesh(radius = 0.34): THREE.Mesh {
+export function createSoftGroundShadowMesh(radius = 0.30): THREE.Mesh {
   const canvas = document.createElement("canvas");
   canvas.width = 128;
   canvas.height = 128;
   const ctx = canvas.getContext("2d");
   if (ctx) {
     const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
-    grad.addColorStop(0, "rgba(24, 18, 22, 0.16)");
-    grad.addColorStop(0.55, "rgba(24, 18, 22, 0.06)");
+    grad.addColorStop(0, "rgba(24, 18, 22, 0.14)");
+    grad.addColorStop(0.55, "rgba(24, 18, 22, 0.05)");
     grad.addColorStop(1, "rgba(24, 18, 22, 0)");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 128, 128);
   }
   const tex = new THREE.CanvasTexture(canvas);
-  const geo = new THREE.PlaneGeometry(radius * 2, radius * 1.45);
+  const geo = new THREE.PlaneGeometry(radius * 2, radius * 1.40);
   geo.rotateX(-Math.PI / 2);
   const mat = new THREE.MeshBasicMaterial({
     map: tex,
@@ -1277,7 +1461,6 @@ export async function resolveProduct3DMeshTemplate(
 }
 
 let thumbRenderer: THREE.WebGLRenderer | null = null;
-let thumbEnvTex: THREE.Texture | null = null;
 const thumbDataUrlCache = new Map<string, string>();
 const thumbInflight = new Map<string, Promise<string | null>>();
 
@@ -1299,7 +1482,7 @@ export async function renderTrue3DOutfitThumbnailDataUrlAsync(
     skinToneHex: "#D4A586",
     hairStyle: "waves-espresso",
   };
-  const key = `glb3dv6:${angle}:${Math.round(effectiveDims.heightInches)}:${Math.round(
+  const key = `glb3dv10:${angle}:${Math.round(effectiveDims.heightInches)}:${Math.round(
     effectiveDims.hipsInches
   )}:${products.map((p) => p.id).join("|")}`;
 
@@ -1310,84 +1493,78 @@ export async function renderTrue3DOutfitThumbnailDataUrlAsync(
 
   const job = (async () => {
     try {
-      const avTemplate = await loadGlbTemplateCached(getAvatarGlbUrl());
-      if (!avTemplate) return null;
-
-      const bySlot: Partial<Record<Garment3DSlotId, Product>> = {};
-      for (const p of products) {
-        const s = resolveGarment3DSlot(p);
-        if (!bySlot[s]) bySlot[s] = p;
-      }
-      if (bySlot.dress) {
-        delete bySlot.top;
-        delete bySlot.bottom;
-      }
-
-      const occ = summarizeEquippedSlots(bySlot);
-      const landmarks = computeAvatarLandmarksM(effectiveDims);
-      const root = new THREE.Group();
-      root.add(createSoftGroundShadowMesh(0.32));
-      root.add(
-        buildParametricAvatarMesh(avTemplate, effectiveDims, occ, "studio")
-      );
-
-      const entries = Object.entries(bySlot) as Array<
-        [Garment3DSlotId, Product]
-      >;
-      const templates = await Promise.all(
-        entries.map(([, prod]) => resolveProduct3DMeshTemplate(prod))
-      );
-      entries.forEach(([slot, prod], idx) => {
-        const tpl = templates[idx];
-        if (!tpl) return;
-        root.add(
-          calibrateAndMountGarmentMeshOnAvatar({
-            rawMesh: tpl,
-            product: prod,
-            slot,
-            landmarks,
-            dims: effectiveDims,
-            occ,
-            visualMode: "studio",
-          })
-        );
-      });
-
-      root.rotation.y =
-        angle === "back" ? Math.PI : angle === "side" ? Math.PI * 0.5 : 0;
-
       if (!thumbRenderer) {
+        const offCanvas = document.createElement("canvas");
         thumbRenderer = new THREE.WebGLRenderer({
+          canvas: offCanvas,
           antialias: true,
           alpha: true,
           preserveDrawingBuffer: true,
         });
-        thumbRenderer.setSize(450, 678, false);
-        thumbRenderer.setPixelRatio(1);
         thumbRenderer.outputColorSpace = THREE.SRGBColorSpace;
-        thumbRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-        thumbRenderer.toneMappingExposure = 1.04;
-        thumbEnvTex = new THREE.PMREMGenerator(thumbRenderer).fromScene(
-          new RoomEnvironment(),
-          0.04
-        ).texture;
+        thumbRenderer.toneMapping = THREE.NoToneMapping;
       }
 
-      const scene = new THREE.Scene();
-      scene.environment = thumbEnvTex;
-      const keyLight = new THREE.DirectionalLight(0xffffff, 1.08);
-      keyLight.position.set(1.8, 2.8, 3.8);
-      const fillLight = new THREE.DirectionalLight(0xf8fafc, 0.62);
-      fillLight.position.set(-2.2, 1.8, 2.5);
-      scene.add(keyLight, fillLight, root);
+      const W = 440;
+      const H = 680;
+      thumbRenderer.setPixelRatio(1);
+      thumbRenderer.setSize(W, H, false);
 
-      const midY = landmarks.totalHeightM * 0.5;
-      const cam = new THREE.PerspectiveCamera(29, 450 / 678, 0.1, 20);
-      cam.position.set(0, midY + 0.02, landmarks.totalHeightM * 2.02);
-      cam.lookAt(0, midY - 0.01, 0);
+      const scene = new THREE.Scene();
+      const turntable = new THREE.Group();
+      scene.add(turntable);
+
+      const avatarTpl = await loadGlbTemplateCached(getAvatarGlbUrl());
+      if (!avatarTpl) return null;
+
+      const slotMap = new Map<Garment3DSlotId, Product>();
+      for (const raw of products) {
+        const hyd = hydrateProduct3DReconstructionSpec(raw);
+        const s = resolveGarment3DSlot(hyd);
+        if (!slotMap.has(s)) slotMap.set(s, hyd);
+      }
+      if (slotMap.has("dress")) {
+        slotMap.delete("top");
+        slotMap.delete("bottom");
+      }
+
+      const occ = summarizeEquippedSlots(slotMap);
+      const landmarks = computeAvatarLandmarksM(effectiveDims);
+      const avatarMesh = buildParametricAvatarMesh(
+        avatarTpl,
+        effectiveDims,
+        occ,
+        "studio"
+      );
+      turntable.add(avatarMesh);
+      turntable.add(createSoftGroundShadowMesh(0.28));
+
+      for (const [slot, prod] of slotMap.entries()) {
+        const rawMesh = await resolveProduct3DMeshTemplate(prod);
+        const mounted = calibrateAndMountGarmentMeshOnAvatar({
+          rawMesh,
+          product: prod,
+          slot,
+          landmarks,
+          dims: effectiveDims,
+          occ,
+          visualMode: "studio",
+        });
+        turntable.add(mounted);
+      }
+
+      if (angle === "back") turntable.rotation.y = Math.PI;
+      else if (angle === "side") turntable.rotation.y = Math.PI * 0.5;
+
+      // 15° Editorial Portrait Telephoto Lens (zero wide-angle barrel distortion!)
+      const cam = new THREE.PerspectiveCamera(15, W / H, 0.1, 30);
+      const centerY = landmarks.totalHeightM * 0.5;
+      const fovRad = (15 * Math.PI) / 180;
+      const fitDist = (landmarks.totalHeightM * 0.545) / Math.tan(fovRad * 0.5);
+      cam.position.set(0, centerY, fitDist);
+      cam.lookAt(0, centerY, 0);
 
       thumbRenderer.setClearColor(0x000000, 0);
-      thumbRenderer.clear();
       thumbRenderer.render(scene, cam);
       const dataUrl = thumbRenderer.domElement.toDataURL("image/webp", 0.88);
       thumbDataUrlCache.set(key, dataUrl);
@@ -1402,5 +1579,3 @@ export async function renderTrue3DOutfitThumbnailDataUrlAsync(
   thumbInflight.set(key, job);
   return job;
 }
-
-export type { Worn3DPieceSpec };

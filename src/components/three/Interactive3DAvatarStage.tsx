@@ -48,9 +48,11 @@ import {
   createSoftGroundShadowMesh,
   getAvatarGlbUrl,
   loadGlbTemplateCached,
+  loadHtmlImageSafe,
   resolveProduct3DMeshTemplate,
   summarizeEquippedSlots,
 } from "@/lib/three/true-glb-stage-engine";
+import { loadStoredCustomerAvatar } from "@/lib/avatar/customer-avatar";
 
 export interface Interactive3DAvatarStageProps {
   mode?: "avatar" | "product";
@@ -111,6 +113,7 @@ export function Interactive3DAvatarStage({
   visualMode: controlledVisualMode,
   onVisualModeChange,
   showMeasurementRings: propShowRings,
+  faceOvalDataUrl,
   autoSpinDefault = false,
   externalSpinActive,
   onAutoSpinChange,
@@ -353,29 +356,24 @@ export function Interactive3DAvatarStage({
     });
     renderer.setPixelRatio(Math.min(typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1, 2.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.toneMappingExposure = 1.0;
 
     const scene = new THREE.Scene();
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envScene = new RoomEnvironment();
-    const envRT = pmrem.fromScene(envScene, 0.04);
-    scene.environment = envRT.texture;
-    envScene.dispose();
-    pmrem.dispose();
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.12);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.0);
     keyLight.position.set(1.9, 2.9, 3.8);
-    const fillLight = new THREE.DirectionalLight(0xf8fafc, 0.58);
+    const fillLight = new THREE.DirectionalLight(0xf8fafc, 0.55);
     fillLight.position.set(-2.4, 1.9, 2.6);
-    const rimLight = new THREE.DirectionalLight(0xfdf2f8, 0.62);
+    const rimLight = new THREE.DirectionalLight(0xfdf2f8, 0.45);
     rimLight.position.set(0.0, 2.6, -3.5);
     scene.add(keyLight, fillLight, rimLight);
 
     const turntableGroup = new THREE.Group();
     scene.add(turntableGroup);
 
-    const camera = new THREE.PerspectiveCamera(29, 1, 0.05, 25);
+    // 15° Editorial Fashion Portrait Telephoto Lens (95mm equiv — zero wide-angle barrel distortion!)
+    const camera = new THREE.PerspectiveCamera(15, 1, 0.1, 35);
 
     threeStateRef.current = {
       renderer,
@@ -385,7 +383,7 @@ export function Interactive3DAvatarStage({
       keyLight,
       fillLight,
       rimLight,
-      envRT,
+      envRT: null as unknown as THREE.WebGLRenderTarget,
       subjectHeightM: 1.5748,
       subjectCenterYM: 0.7874,
     };
@@ -493,7 +491,6 @@ export function Interactive3DAvatarStage({
       if (rafId) cancelAnimationFrame(rafId);
       ro.disconnect();
       kickRenderRef.current = null;
-      envRT.dispose();
       renderer.dispose();
       threeStateRef.current = null;
     };
@@ -561,9 +558,13 @@ export function Interactive3DAvatarStage({
         return;
       }
 
-      // `mode === "avatar"`: Load Parametric 3D Human Body + Independent Per-Slot `.glb` Garments in parallel!
-      const [avatarTemplate, ...garmentTemplates] = await Promise.all([
+      // `mode === "avatar"`: Load Parametric 3D Human Body, Customer Selfie Oval, & Per-Slot `.glb` Garments in parallel!
+      const effectiveFaceUrl =
+        faceOvalDataUrl ?? loadStoredCustomerAvatar()?.faceOvalDataUrl ?? null;
+
+      const [avatarTemplate, faceOvalImg, ...garmentTemplates] = await Promise.all([
         loadGlbTemplateCached(getAvatarGlbUrl()),
+        loadHtmlImageSafe(effectiveFaceUrl),
         ...slotSpecs.map((s) =>
           resolveProduct3DMeshTemplate(s.product, s.selectedSize)
         ),
@@ -580,14 +581,16 @@ export function Interactive3DAvatarStage({
 
       const group = threeStateRef.current.turntableGroup;
       group.clear();
-      group.add(createSoftGroundShadowMesh(0.32));
+      group.add(createSoftGroundShadowMesh(0.30));
 
       if (avatarTemplate) {
         const morphedBody = buildParametricAvatarMesh(
           avatarTemplate,
           safeDimensions,
           occ,
-          activeVisualMode
+          activeVisualMode,
+          effectiveFaceUrl,
+          faceOvalImg
         );
         morphedBody.name = "gwo-parametric-3d-body";
         group.add(morphedBody);
@@ -631,6 +634,7 @@ export function Interactive3DAvatarStage({
   }, [
     activeVisualMode,
     effectiveShowRings,
+    faceOvalDataUrl,
     fitByProductId,
     mode,
     outfitSig,

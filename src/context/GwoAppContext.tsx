@@ -747,14 +747,78 @@ export function GwoProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
 
+      // Also grow the customer's public Social Closet (`myCloset`) immediately on every purchase!
+      const activeOwner: UserProfile = user || INITIAL_SEED_DB.profiles[0];
+      const catalogList = products.length > 0 ? products : INITIAL_SEED_DB.products;
+      const prodLookup = new Map(catalogList.map((p) => [p.id, p]));
+      const newlyEnriched: EnrichedClosetItem[] = newPurchased.map((entry) => {
+        const pid = entry.productId || entry.id;
+        const foundProd =
+          prodLookup.get(pid) ||
+          hydrateProduct3DReconstructionSpec({
+            id: pid,
+            canonicalUrl: `https://goodwithonline.com/product/${pid}`,
+            storeDomain: "goodwithonline.com",
+            sourceType: "affiliate_feed",
+            brand: entry.brand || "GWO Boutique",
+            title: entry.title,
+            category:
+              entry.slot === "shoes"
+                ? "shoes"
+                : entry.slot === "accessory"
+                ? "accessory"
+                : entry.slot === "full"
+                ? "dress"
+                : entry.slot === "pants"
+                ? "bottom"
+                : "top",
+            silhouette: "crop-tank",
+            colorName: "Signature",
+            colorHex: "#232122",
+            accentHex: "#FAF8F5",
+            price: entry.price,
+            currency: "USD",
+            imageUrl: entry.imageUrl,
+            availableSizes: [entry.size || "S"],
+            sizeChartInches: {},
+            occasions: ["Date Night", "Everyday"],
+            vibes: ["Model Off-Duty"],
+            estDeliveryDays: 6,
+            inStock: true,
+            lastScrapedAt: nowIso,
+            staleAfter: nowIso,
+          });
+        return {
+          id: `closet-${entry.id}`,
+          userId: activeOwner.id,
+          productId: foundProd.id,
+          purchasedSize: entry.size || "S",
+          fitRating: "true_to_size",
+          reviewNote: "Verified Purchase • Added to My Closet",
+          timesWorn: 1,
+          isPublic: true,
+          createdAt: nowIso,
+          product: foundProd,
+          owner: activeOwner,
+        };
+      });
+
+      setMyCloset((prev) => {
+        const existingIds = new Set(prev.map((c) => c.productId));
+        const dedupedNew = newlyEnriched.filter((c) => !existingIds.has(c.productId));
+        return [...dedupedNew, ...prev];
+      });
+
       setBagItems([]);
       persistBag([]);
       showToast(
-        `Order ${created.orderId} confirmed — new items added to your Closet!`
+        `Order ${created.orderId} confirmed — ${newPurchased.length} ${
+          newPurchased.length === 1 ? "piece" : "pieces"
+        } unlocked in your Social Closet!`
       );
       return created;
     },
-    [bagItems, persistBag, products, showToast]
+    [bagItems, persistBag, products, showToast, user]
   );
 
   const dispatchDropshipOrder = useCallback(
@@ -805,6 +869,41 @@ export function GwoProvider({ children }: { children: React.ReactNode }) {
       })
       .filter((x): x is EnrichedClosetItem => x !== null);
 
+    // Hydrate persisted purchased pieces into `myCloset` so the customer's Social Closet permanently grows!
+    let savedPurchases: PurchasedClosetEntry[] = [];
+    if (typeof window !== "undefined") {
+      try {
+        const rawBought = window.localStorage.getItem("gwo_purchased_closet_v2");
+        if (rawBought) {
+          savedPurchases = JSON.parse(rawBought) as PurchasedClosetEntry[];
+        }
+      } catch {
+        // Ignore parse error
+      }
+    }
+    const seedIds = new Set(seedMyCloset.map((c) => c.productId));
+    const boughtClosetEntries: EnrichedClosetItem[] = [];
+    for (const b of savedPurchases) {
+      if (!b.productId || seedIds.has(b.productId)) continue;
+      const prod = prodMap.get(b.productId);
+      if (!prod) continue;
+      seedIds.add(b.productId);
+      boughtClosetEntries.push({
+        id: `closet-${b.id}`,
+        userId: activeUser.id,
+        productId: prod.id,
+        purchasedSize: b.size || "S",
+        fitRating: "true_to_size",
+        reviewNote: "Verified Purchase • In My Closet",
+        timesWorn: 1,
+        isPublic: true,
+        createdAt: b.purchasedAt,
+        product: prod,
+        owner: activeUser,
+      });
+    }
+    const combinedMyCloset = [...boughtClosetEntries, ...seedMyCloset];
+
     const seedFriendFeed = INITIAL_SEED_DB.closetItems
       .filter((ci) => friendMap.has(ci.userId))
       .map((ci) => {
@@ -823,7 +922,7 @@ export function GwoProvider({ children }: { children: React.ReactNode }) {
       totalAvailableToday: 6,
     });
     setProducts(seedProducts);
-    setMyCloset(seedMyCloset);
+    setMyCloset(combinedMyCloset);
     setFriends(seedFriends);
     setFriendFeed(seedFriendFeed);
     setTelemetry({
