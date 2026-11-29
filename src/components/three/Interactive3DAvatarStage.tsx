@@ -63,6 +63,10 @@ import {
   deriveRecommendedApparelLetter,
 } from "@/lib/three/size-fit-morph";
 import {
+  computeBodyScanAnatomicalProfile,
+  computeRealLifeOutfitDrapeUniforms,
+} from "@/lib/three/body-scan-fit-physics";
+import {
   ImmersiveLightingPresetId,
   MASTER_IMMERSIVE_LIGHTING_PRESETS,
   MASTER_LIGHTING_PRESET_ORDER,
@@ -99,6 +103,8 @@ export interface Interactive3DAvatarStageProps {
   focusProductId?: string | null;
   selectedProductId?: string | null;
   onSelectProduct?: (product: Product, fit?: AvatarExactFitReport) => void;
+  /** True in Closet (/closet): enforces 100% strict per-slot isolation with zero auto-added companion garments */
+  strictSlotIsolation?: boolean;
   className?: string;
 }
 
@@ -322,6 +328,7 @@ export function Interactive3DAvatarStage({
   focusProductId,
   selectedProductId,
   onSelectProduct,
+  strictSlotIsolation = false,
   className = "",
 }: Interactive3DAvatarStageProps) {
   const avatarStageRef = useRef<HTMLDivElement | null>(null);
@@ -519,8 +526,11 @@ export function Interactive3DAvatarStage({
       chosen.delete("bottom");
     }
     const userList = Array.from(chosen.values());
-    if (userList.length === 0) {
-      return { userSelectedProducts: [], effectiveEquippedProducts: [] };
+    if (userList.length === 0 || strictSlotIsolation) {
+      return {
+        userSelectedProducts: userList,
+        effectiveEquippedProducts: userList,
+      };
     }
 
     const fullMap = new Map(chosen);
@@ -546,7 +556,7 @@ export function Interactive3DAvatarStage({
       userSelectedProducts: userList,
       effectiveEquippedProducts: Array.from(fullMap.values()),
     };
-  }, [mode, targetSingleProd, wornPieces]);
+  }, [mode, strictSlotIsolation, targetSingleProd, wornPieces]);
 
   const equippedRef = useRef(effectiveEquippedProducts);
   equippedRef.current = effectiveEquippedProducts;
@@ -689,6 +699,35 @@ export function Interactive3DAvatarStage({
     }
   }, [effectiveEquippedProducts, fitByProductId, selectedProductId, wornPieces]);
 
+  const bodyProfile = useMemo(
+    () => computeBodyScanAnatomicalProfile(safeDimensions),
+    [safeDimensions]
+  );
+  const bodyProfileRef = useRef(bodyProfile);
+  bodyProfileRef.current = bodyProfile;
+
+  const outfitDrape = useMemo(
+    () =>
+      computeRealLifeOutfitDrapeUniforms(
+        mode === "product" && targetSingleProd
+          ? [{ product: targetSingleProd, selectedSize }]
+          : wornPieces,
+        safeDimensions,
+        selectedSize
+      ),
+    [mode, safeDimensions, selectedSize, targetSingleProd, wornPieces]
+  );
+  const outfitDrapeRef = useRef(outfitDrape);
+  outfitDrapeRef.current = outfitDrape;
+
+  const selectedSizesByProductId = useMemo(() => {
+    const rec: Record<string, string> = {};
+    for (const w of wornPieces) {
+      if (w.selectedSize) rec[w.product.id] = w.selectedSize;
+    }
+    return rec;
+  }, [wornPieces]);
+
   const turntableSpec = useMemo(
     () =>
       resolveTurntableSpecForOutfit(
@@ -703,6 +742,7 @@ export function Interactive3DAvatarStage({
             focusProductId ||
             selectedProductId ||
             undefined,
+          strictSlotIsolation: mode === "avatar" ? strictSlotIsolation : false,
         }
       ),
     [
@@ -713,6 +753,7 @@ export function Interactive3DAvatarStage({
       mode,
       safeDimensions.skinToneHex,
       selectedProductId,
+      strictSlotIsolation,
       targetSingleProd?.id,
       userSelectedProducts,
     ]
@@ -865,6 +906,9 @@ export function Interactive3DAvatarStage({
             : "side",
         mirrorHorizontal: viewId === "sideL",
         includeBag: Boolean(turntableSpec.hasBagEquipped),
+        strictSlotIsolation,
+        dimensions: safeDimensions,
+        selectedSizesByProductId,
         faceOvalDataUrl,
         onAssetReady: () => {
           if (!cancelled) paintModularAngle(viewId);
@@ -937,7 +981,10 @@ export function Interactive3DAvatarStage({
     faceOvalDataUrl,
     mode,
     outfitSig,
+    safeDimensions,
     seamlessStage,
+    selectedSizesByProductId,
+    strictSlotIsolation,
     turntableSpec.hasBagEquipped,
     turntableSpec.isCustomMix,
     turntableSpec.lookIdx,
@@ -1203,6 +1250,10 @@ export function Interactive3DAvatarStage({
     let uStudioPreColoredLoc: WebGLUniformLocation | null = null;
     let uSizeFitLoc: WebGLUniformLocation | null = null;
     let uSizeMetaLoc: WebGLUniformLocation | null = null;
+    let uBodyContourLoc: WebGLUniformLocation | null = null;
+    let uBodyLandmarksLoc: WebGLUniformLocation | null = null;
+    let uRealDrapeLoc: WebGLUniformLocation | null = null;
+    let uHasBagEquippedLoc: WebGLUniformLocation | null = null;
 
     if (gl) {
       glDummyTex = gl.createTexture();
@@ -1278,6 +1329,10 @@ export function Interactive3DAvatarStage({
          uniform float uStudioPreColored;
          uniform vec4 uSizeFit;
          uniform vec2 uSizeMeta;
+         uniform vec4 uBodyContour;
+         uniform vec4 uBodyLandmarks;
+         uniform vec4 uRealDrape;
+         uniform float uHasBagEquipped;
 
          vec3 sampleStraightSafe(vec2 uv, vec3 fallbackRgb) {
            vec4 s = texture2D(uTex, uv);
@@ -1483,10 +1538,52 @@ export function Interactive3DAvatarStage({
              : 1.0;
            float cropMask = mTop * mBot;
 
-           // 1. Live Physical Size-Fit Garment Morph (XS / S / M / L / XL):
-           //    Expands/tightens ONLY the garment silhouette & shifts garment hem length while
-           //    keeping head/face (y < y0) and ankles/shoes (y > y1) 100% anatomically locked!
+           // 1a. Multi-Zone Customer Body-Scan Anatomical Sculpting + Real-Life Garment Ease & Hem Landing:
+           //     Positions shoulders, bust, waist, hips, and real-life garment hem length according to the
+           //     customer's 8-point body scan (Petite, Curvy Hourglass, Pear, Classic, Tall Editorial, Full-Sculpt)
+           //     while keeping head/face (y < 0.148) and ankles/feet (y > 0.905) 100% anatomically undistorted!
            vec2 sLoc = vLocal;
+           float headFree = smoothstep(0.148, 0.195, vLocal.y);
+           float ankleFree = 1.0 - smoothstep(0.835, 0.905, vLocal.y);
+           float bodyEnv = headFree * ankleFree;
+           if (bodyEnv > 0.002) {
+             float ySh = 0.192;
+             float yBu = uBodyLandmarks.x;
+             float yWa = uBodyLandmarks.y;
+             float yHi = uBodyLandmarks.z;
+
+             float dSh = (vLocal.y - ySh) / 0.055;
+             float dBu = (vLocal.y - yBu) / 0.062;
+             float dWa = (vLocal.y - yWa) / 0.065;
+             float dHi = (vLocal.y - yHi) / 0.105;
+             float gSh = exp(-0.5 * dSh * dSh);
+             float gBu = exp(-0.5 * dBu * dBu);
+             float gWa = exp(-0.5 * dWa * dWa);
+             float gHi = exp(-0.5 * dHi * dHi);
+             float gSum = max(0.001, gSh + gBu + gWa + gHi);
+
+             float shMul = uBodyContour.x;
+             float buMul = uBodyContour.y + uRealDrape.x;
+             float waMul = uBodyContour.z + uRealDrape.y;
+             float hiMul = uBodyContour.w + uRealDrape.z;
+             float zoneScale = (gSh * shMul + gBu * buMul + gWa * waMul + gHi * hiMul) / gSum;
+             float avgBody = (uBodyContour.x + uBodyContour.y + uBodyContour.z + uBodyContour.w) * 0.25;
+             float relZoneScale = mix(1.0, zoneScale / max(0.82, avgBody), bodyEnv);
+
+             float cxBody = 0.4765;
+             float dxB = sLoc.x - cxBody;
+             float radBody = exp(-(dxB * dxB) / (2.0 * 0.23 * 0.23));
+             float effBodyX = clamp(1.0 + (relZoneScale - 1.0) * radBody, 0.80, 1.26);
+             sLoc.x = cxBody + dxB / effBodyX;
+
+             float waistEnv = smoothstep(0.24, 0.36, vLocal.y) * (1.0 - smoothstep(0.54, 0.72, vLocal.y));
+             float realHemEnv = smoothstep(0.34, 0.48, vLocal.y) * (1.0 - smoothstep(0.84, 0.915, vLocal.y));
+             sLoc.y = sLoc.y - uBodyLandmarks.w * waistEnv - uRealDrape.w * realHemEnv;
+           }
+
+           // 1b. Live Physical Size-Fit Garment Morph (XS / S / M / L / XL):
+           //     Expands/tightens ONLY the garment silhouette & shifts garment hem length while
+           //     keeping head/face (y < y0) and ankles/shoes (y > y1) 100% anatomically locked!
            float szStep = uSizeFit.x;
            float szEaseProfile = 0.0;
            if (abs(szStep) > 0.015) {
@@ -1505,14 +1602,14 @@ export function Interactive3DAvatarStage({
              float easeAmt = szStep * 0.075 * szEaseProfile;
 
              float cx = 0.4765;
-             float dx = vLocal.x - cx;
+             float dx = sLoc.x - cx;
              float radEnv = exp(-(dx * dx) / (2.0 * 0.21 * 0.21));
              float scaleX = max(0.76, 1.0 + easeAmt * radEnv);
              sLoc.x = cx + dx / scaleX;
 
              float hemEnv = smoothstep(y0 + 0.05, min(y1, y0 + 0.22), vLocal.y)
                * (1.0 - smoothstep(y1 - 0.015, y1 + 0.085, vLocal.y));
-             sLoc.y = vLocal.y - hemDrop * hemEnv;
+             sLoc.y = sLoc.y - hemDrop * hemEnv;
            }
 
            vec3 finalRgb = vec3(1.0);
@@ -1556,7 +1653,44 @@ export function Interactive3DAvatarStage({
                  * clamp((rawBaseRgb.r - rawBaseRgb.b - 0.135) / 0.036, 0.0, 1.0)
                  * clamp((rawBaseLum - 0.22) / 0.07, 0.0, 1.0);
 
-               if (modeId > 3.5) {
+               if (modeId > 4.5) {
+                 // Mode 5: Open Jacket / Blazer / Coat with NO shirt worn underneath (Strict Per-Slot Isolation)!
+                 // - Preserves full jacket sleeves & lapels while revealing neutral base bandeau/midriff in the open lapel channel
+                 // - Suppresses any baked donor handbag when no bag is equipped!
+                 float topSolid = 1.0 - smoothstep(spY - spF, spY + spF, sLoc.y);
+                 float isWarmCamelTote = clamp((rawURgb.r - rawURgb.b - 0.175) / 0.045, 0.0, 1.0)
+                   * smoothstep(0.41, 0.455, sLoc.y);
+                 float isMerlotShoulderBag = (1.0 - uHasBagEquipped)
+                   * clamp((rawURgb.r - rawURgb.g - 0.095) / 0.045, 0.0, 1.0)
+                   * clamp((0.46 - rawLumU) / 0.10, 0.0, 1.0)
+                   * smoothstep(0.06, 0.11, abs(sLoc.x - 0.478));
+                 float isSleeveFabric = clamp((rawLumU - 0.46) / 0.09, 0.0, 1.0)
+                   * (1.0 - isWarmCamelTote)
+                   * (1.0 - isMerlotShoulderBag)
+                   * (1.0 - smoothstep(0.472, 0.494, sLoc.y))
+                   * cUp.a;
+                 float outerBaseSkin = smoothstep(0.145, 0.175, abs(sLoc.x - 0.48))
+                   * clamp((rawBaseRgb.r - rawBaseRgb.b - 0.13) / 0.05, 0.0, 1.0)
+                   * (1.0 - smoothstep(0.462, 0.482, sLoc.y));
+                 bA *= (1.0 - outerBaseSkin);
+
+                 float openHole = 0.0;
+                 if (frontFac > 0.02) {
+                   float centerBand = 1.0 - smoothstep(0.046, 0.086, abs(sLoc.x - 0.4765));
+                   float chestY = smoothstep(0.175, 0.205, sLoc.y) * (1.0 - smoothstep(spY - 0.01, spY + 0.02, sLoc.y));
+                   if (centerBand * chestY > 0.01) {
+                     float mxR = max(rawURgb.r, max(rawURgb.g, rawURgb.b));
+                     float mnR = min(rawURgb.r, min(rawURgb.g, rawURgb.b));
+                     float innerWhiteTank = evalMaskWeight(4, rawURgb, rawLumU, mxR - mnR);
+                     openHole = clamp(innerWhiteTank, 0.0, 1.0) * centerBand * chestY * frontFac;
+                   }
+                 }
+
+                 float upW = max(topSolid * (1.0 - openHole) * (1.0 - isMerlotShoulderBag), isSleeveFabric);
+                 bRgb = mix(bRgb, uRgb, clamp(upW, 0.0, 1.0));
+                 bA = mix(bA, cUp.a, topSolid) + (1.0 - topSolid) * max(0.0, isSleeveFabric - bA);
+                 bA = clamp(bA, 0.0, 1.0);
+               } else if (modeId > 3.5) {
                  // Mode 4: Full-Sleeve Blazer / Cardigan (Look 1 or Look 5) over Full-Length Trousers / Midi Skirt!
                  // Preserves 100% of long sleeves down to the cuffs (sLoc.y <= 0.49) while revealing high-waist trousers underneath!
                  float topSolid = 1.0 - smoothstep(spY - spF, spY + spF, sLoc.y);
@@ -1727,6 +1861,10 @@ export function Interactive3DAvatarStage({
             uStudioPreColoredLoc = gl.getUniformLocation(p, "uStudioPreColored");
             uSizeFitLoc = gl.getUniformLocation(p, "uSizeFit");
             uSizeMetaLoc = gl.getUniformLocation(p, "uSizeMeta");
+            uBodyContourLoc = gl.getUniformLocation(p, "uBodyContour");
+            uBodyLandmarksLoc = gl.getUniformLocation(p, "uBodyLandmarks");
+            uRealDrapeLoc = gl.getUniformLocation(p, "uRealDrape");
+            uHasBagEquippedLoc = gl.getUniformLocation(p, "uHasBagEquipped");
 
             gl.uniform1i(uTexLoc, 0);
             gl.uniform1i(uTexUpperLoc, 1);
@@ -2129,7 +2267,7 @@ export function Interactive3DAvatarStage({
         ? `${macro.cropY0}:${macro.cropY1}:${macro.widthFrac}`
         : "full";
       const curCxFrac = centerXFracRef.current;
-      const dimsSig = `${dims.heightInches}:${dims.bustInches}:${dims.waistInches}:${dims.hipsInches}:${macroKey}:${curCxFrac}`;
+      const dimsSig = `${dims.heightInches}:${dims.bustInches}:${dims.waistInches}:${dims.hipsInches}:${dims.shoulderInches}:${dims.inseamInches}:${macroKey}:${curCxFrac}`;
 
       const deg = Math.round(exactDeg) % 360;
       if (deg !== lastDomDeg) {
@@ -2416,12 +2554,18 @@ export function Interactive3DAvatarStage({
       const scaleAvailH = Math.max(120, ch - topPad - baseBotPad);
       const availH = Math.max(120, ch - topPad - botPad);
 
-      const hScale = clamp(dims.heightInches / 64.0, 0.95, 1.04);
-      const shS = clamp(1 + (dims.shoulderInches / 15.2 - 1) * 0.22, 0.96, 1.05);
-      const buS = clamp(1 + (dims.bustInches / 36.0 - 1) * 0.22, 0.95, 1.06);
-      const waS = clamp(1 + (dims.waistInches / 27.5 - 1) * 0.24, 0.94, 1.06);
-      const hiS = clamp(1 + (dims.hipsInches / 38.5 - 1) * 0.25, 0.95, 1.07);
-      const bodyWidthScale = clamp((shS + buS + waS + hiS) * 0.25, 0.95, 1.06);
+      const bpNow = bodyProfileRef.current;
+      const drapeNow = outfitDrapeRef.current;
+      const hScale = bpNow.heightScale;
+      const bodyWidthScale = clamp(
+        (bpNow.shoulderScale +
+          bpNow.bustScale +
+          bpNow.waistScale +
+          bpNow.hipScale) *
+          0.25,
+        0.89,
+        1.18
+      );
 
       let drawH: number;
       let scaledW: number;
@@ -2621,7 +2765,9 @@ export function Interactive3DAvatarStage({
           );
           spliceLocalF = Math.max(0.015, upSpec.featherVirtual / ATLAS_ROI_H);
           upperModeId =
-            upSpec.blendMode === "jacket_over_pants"
+            upSpec.blendMode === "open_outer_no_shirt"
+              ? 5
+              : upSpec.blendMode === "jacket_over_pants"
               ? 4
               : upSpec.blendMode === "open_outer_over_dress"
               ? 2
@@ -2790,6 +2936,31 @@ export function Interactive3DAvatarStage({
           animHemDropRef.current,
           targetMorph.slotCode
         );
+        gl.uniform4f(
+          uBodyContourLoc,
+          bpNow.shoulderScale,
+          bpNow.bustScale,
+          bpNow.waistScale,
+          bpNow.hipScale
+        );
+        gl.uniform4f(
+          uBodyLandmarksLoc,
+          bpNow.landmarksLocalY.bust,
+          bpNow.landmarksLocalY.waist,
+          bpNow.landmarksLocalY.fullHip,
+          bpNow.waistShiftLocalY
+        );
+        gl.uniform4f(
+          uRealDrapeLoc,
+          drapeNow.bustEaseDelta,
+          drapeNow.waistEaseDelta,
+          drapeNow.hipEaseDelta,
+          drapeNow.realHemShiftLocal
+        );
+        gl.uniform1f(
+          uHasBagEquippedLoc,
+          specNow.hasBagEquipped ? 1.0 : 0.0
+        );
 
         gl.uniform4f(
           uSkinMulLoc,
@@ -2888,10 +3059,14 @@ export function Interactive3DAvatarStage({
           const wFeel = fit?.zones.find((z) => z.zone === "Waist")?.feel;
           const hFeel = fit?.zones.find((z) => z.zone === "Hips")?.feel;
 
+          const bDrawFrac = ATLAS_ROI_Y0 + bpNow.landmarksLocalY.bust * ATLAS_ROI_H;
+          const wDrawFrac = ATLAS_ROI_Y0 + bpNow.landmarksLocalY.waist * ATLAS_ROI_H;
+          const hDrawFrac = ATLAS_ROI_Y0 + bpNow.landmarksLocalY.fullHip * ATLAS_ROI_H;
+
           const zones: Array<[number, number, ZoneFeel | undefined]> = [
-            [0.34, scaledW * 0.16, bFeel],
-            [0.44, scaledW * 0.135, wFeel],
-            [0.54, scaledW * 0.175, hFeel],
+            [bDrawFrac, scaledW * 0.16 * bpNow.bustScale, bFeel],
+            [wDrawFrac, scaledW * 0.135 * bpNow.waistScale, wFeel],
+            [hDrawFrac, scaledW * 0.175 * bpNow.hipScale, hFeel],
           ];
           for (const [yFrac, rxZone, feel] of zones) {
             const zy = drawY + drawH * yFrac;
@@ -2921,10 +3096,13 @@ export function Interactive3DAvatarStage({
         }
 
         if (curRings || curVisMode === "xray") {
+          const bRingY = ATLAS_ROI_Y0 + bpNow.landmarksLocalY.bust * ATLAS_ROI_H;
+          const wRingY = ATLAS_ROI_Y0 + bpNow.landmarksLocalY.waist * ATLAS_ROI_H;
+          const hRingY = ATLAS_ROI_Y0 + bpNow.landmarksLocalY.fullHip * ATLAS_ROI_H;
           const ringSpecs: Array<[number, number, string, string]> = [
-            [0.345, scaledW * 0.155, "#10B981", `${dims.bustInches}" B`],
-            [0.442, scaledW * 0.132, "#244B3B", `${dims.waistInches}" W`],
-            [0.542, scaledW * 0.172, "#0EA5E9", `${dims.hipsInches}" H`],
+            [bRingY, scaledW * 0.155 * bpNow.bustScale, "#10B981", `${dims.bustInches}" B`],
+            [wRingY, scaledW * 0.132 * bpNow.waistScale, "#244B3B", `${dims.waistInches}" W`],
+            [hRingY, scaledW * 0.172 * bpNow.hipScale, "#0EA5E9", `${dims.hipsInches}" H`],
           ];
           ctx2d.save();
           for (const [yFrac, rxRing, hex, lbl] of ringSpecs) {

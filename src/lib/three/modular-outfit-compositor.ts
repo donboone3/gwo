@@ -3,9 +3,11 @@ import {
   classifyWearableSlotAndAnchors,
   isolateProductBackgroundClient,
 } from "./avatar-ready-pipeline";
+import { BodyScanDimensions } from "./body-scan-analyzer";
+import { computeBodyScanAnchoredPlacement } from "./body-scan-fit-physics";
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || "";
-export const LAYER_VER = "mod45";
+export const LAYER_VER = "mod46";
 
 const ISOLATED_CUSTOM_URL_MEMO = new Map<string, string>();
 
@@ -364,6 +366,9 @@ export function composeModularOutfitToCanvas(params: {
   angle: AvatarViewAngle;
   mirrorHorizontal?: boolean;
   includeBag?: boolean;
+  strictSlotIsolation?: boolean;
+  dimensions?: BodyScanDimensions;
+  selectedSizesByProductId?: Record<string, string>;
   faceOvalDataUrl?: string | null;
   onAssetReady?: () => void;
 }): "ready" | "loading" {
@@ -373,18 +378,38 @@ export function composeModularOutfitToCanvas(params: {
     angle,
     mirrorHorizontal = false,
     includeBag = true,
+    strictSlotIsolation = false,
+    dimensions,
+    selectedSizesByProductId,
     faceOvalDataUrl,
     onAssetReady,
   } = params;
 
-  // Side 90°/270° profile composites exact lower (dress/bottom) + upper (outerwear/top) side profiles + colorway tint + optional side bag!
+  // Side 90°/270° profile composites exact lower (dress/bottom or neutral base_side) + upper (outerwear/top) side profiles + colorway tint + optional side bag!
   if (angle === "side") {
+    const hasLowerGarment = products.some((p) => {
+      const s = classifyWearableSlotAndAnchors(p).slot;
+      return s === "dress" || s === "bottom";
+    });
+    const hasUpperGarment = products.some((p) => {
+      const s = classifyWearableSlotAndAnchors(p).slot;
+      return s === "outerwear" || s === "top" || s === "dress";
+    });
     const lowerIdx = resolveLowerSideIndex(products);
-    const upperSpec = resolveUpperSideSpec(products);
-    const lowerImg = getCachedOrLoadImage(modUrl(`side_clean_${lowerIdx}`), onAssetReady);
+    const upperSpec = strictSlotIsolation && !hasUpperGarment
+      ? { idx: -1, splitY: 550 }
+      : resolveUpperSideSpec(products);
+
+    const lowerImg =
+      strictSlotIsolation && !hasLowerGarment
+        ? getCachedOrLoadImage(modUrl("base_side"), onAssetReady)
+        : getCachedOrLoadImage(modUrl(`side_clean_${lowerIdx}`), onAssetReady);
     const upperImg =
       upperSpec && upperSpec.idx !== lowerIdx
-        ? getCachedOrLoadImage(modUrl(`side_clean_${upperSpec.idx}`), onAssetReady)
+        ? getCachedOrLoadImage(
+            upperSpec.idx === -1 ? modUrl("base_side") : modUrl(`side_clean_${upperSpec.idx}`),
+            onAssetReady
+          )
         : null;
 
     const bagProdSide = includeBag
@@ -405,7 +430,9 @@ export function composeModularOutfitToCanvas(params: {
 
     ctx.clearRect(0, 0, 900, 1355);
     ctx.drawImage(lowerImg, 0, 0, 900, 1355);
-    applyDynamicSideColorwayTint(ctx, products, lowerIdx);
+    if (!strictSlotIsolation || hasLowerGarment) {
+      applyDynamicSideColorwayTint(ctx, products, lowerIdx);
+    }
 
     if (upperImg && upperSpec) {
       const upCv = document.createElement("canvas");
@@ -414,7 +441,9 @@ export function composeModularOutfitToCanvas(params: {
       const upCtx = upCv.getContext("2d");
       if (upCtx) {
         upCtx.drawImage(upperImg, 0, 0, 900, 1355);
-        applyDynamicSideColorwayTint(upCtx, products, upperSpec.idx);
+        if (upperSpec.idx >= 0) {
+          applyDynamicSideColorwayTint(upCtx, products, upperSpec.idx);
+        }
         const splitY = upperSpec.splitY;
         const feather = 28;
         ctx.clearRect(0, 0, 900, splitY - feather);
@@ -487,8 +516,8 @@ export function composeModularOutfitToCanvas(params: {
     else if (slot === "belt" && !beltProd) beltProd = p;
   }
 
-  // Ensure sensible defaults when user inspects a single standalone garment (e.g. just a bag or just shoes)
-  if (!dressProd) {
+  // Ensure sensible defaults ONLY when NOT in strict per-slot Closet isolation mode
+  if (!strictSlotIsolation && !dressProd) {
     if (!topProd) {
       topProd = {
         id: "prod-ae-acetate-beaded-tank",
@@ -541,8 +570,10 @@ export function composeModularOutfitToCanvas(params: {
     }
   }
 
-  // Ordered URL queue to assemble the full 900x1355 outfit atomically
-  const orderedUrls: string[] = [modUrl(`base_${sfx}`)];
+  // Ordered URL queue to assemble the full 900x1355 outfit atomically.
+  // In strictSlotIsolation mode (or when bottom slot is empty), use notch-free `base_solo_${sfx}`!
+  const useSoloBase = strictSlotIsolation || (!dressProd && !botProd);
+  const orderedUrls: string[] = [modUrl(useSoloBase ? `base_solo_${sfx}` : `base_${sfx}`)];
   const customOverlays: CustomLayerSpec[] = [];
 
   const botMeta = botProd ? MOD_BOT_SLUG[botProd.id] : undefined;
@@ -550,6 +581,8 @@ export function composeModularOutfitToCanvas(params: {
 
   const shoeSlug = shoeProd
     ? MOD_SHOE_SLUG[shoeProd.id]
+    : strictSlotIsolation
+    ? undefined
     : dressProd
     ? "shoe_gold_heels"
     : "shoe_noir_slingbacks";
@@ -603,8 +636,11 @@ export function composeModularOutfitToCanvas(params: {
     if (exactUrl) customOverlays.push({ product: shoeProd, cleanUrl: exactUrl });
   }
 
-  // Cascade natural studio hair locks over sleeveless/strapless tops on front/back when no jacket is worn
-  if ((!dressProd && !outerProd) || (dressProd && !MOD_DRESS_SLUG[dressProd.id])) {
+  // Cascade natural studio hair locks over sleeveless/strapless tops on front/back when a top or custom dress is worn without a jacket
+  if (
+    (!dressProd && !outerProd && Boolean(topProd)) ||
+    (dressProd && !MOD_DRESS_SLUG[dressProd.id] && !outerProd)
+  ) {
     orderedUrls.push(modUrl(`hair_over_${sfx}`));
   }
 
@@ -702,9 +738,11 @@ export function composeModularOutfitToCanvas(params: {
       if (dressProd && MOD_DRESS_SLUG[dressProd.id]) {
         ctx.clearRect(0, 0, 900, 915);
       } else if (outerProd && MOD_OUTER_SLUG[outerProd.id]) {
-        // Long-sleeve outerwear covers shoulders & arms down to wrists (y>=652): clear bare base outer arms so zero brown skin strips peek outside sleeves!
-        ctx.clearRect(0, 252, 345, 400);
-        ctx.clearRect(555, 252, 345, 400);
+        // Tapered arm clear: removes bare base outer arms down to wrists while keeping hip silhouette (318..582) 100% intact when no bottoms are worn!
+        ctx.clearRect(0, 252, 345, 293);
+        ctx.clearRect(555, 252, 345, 293);
+        ctx.clearRect(0, 545, 318, 107);
+        ctx.clearRect(582, 545, 318, 107);
       }
       const isMidiSkirt = Boolean(
         !dressProd &&
@@ -761,16 +799,20 @@ export function composeModularOutfitToCanvas(params: {
     }
   }
 
-  // Draw any custom URL-imported / photo-uploaded pieces onto their exact anatomical anchor slot!
+  // Draw any custom URL-imported / photo-uploaded pieces onto their exact body-scan-calibrated anatomical anchor slot!
   for (const { product: cProd, img: cImg } of decodedCustom) {
-    const anc = classifyWearableSlotAndAnchors(cProd);
+    const anc = computeBodyScanAnchoredPlacement(
+      cProd,
+      dimensions,
+      selectedSizesByProductId?.[cProd.id]
+    );
     const boxW = 900 * anc.normW;
     const boxH = 1355 * anc.normH;
     const aspect = cImg.naturalWidth / Math.max(1, cImg.naturalHeight);
     let dw = boxW;
     let dh = dw / aspect;
-    if (dh > boxH * 1.15) {
-      dh = boxH * 1.15;
+    if (dh > boxH * 1.18) {
+      dh = boxH * 1.18;
       dw = dh * aspect;
     }
     const dx = 900 * anc.normX - dw / 2;

@@ -45,6 +45,7 @@ import { deriveStandardApparelSize } from "@/lib/catalog/sizing";
 import { buildTopLineAliExpressDropshipCatalog } from "@/lib/dropship/aliexpress-dropship";
 import { ARCHETYPE_META } from "@/lib/social/social-style-dna";
 import {
+  BODY_SCAN_PRESETS,
   deriveFullBodyDimensionsFromProfile,
   formatHeightFeetInches,
 } from "@/lib/three/body-scan-analyzer";
@@ -79,6 +80,32 @@ interface SavedCustom3DOutfit {
   slots: DressedOutfitSlots;
   createdAt: string;
 }
+
+interface PendingSlotSwapState {
+  incomingProduct: Product;
+  targetSlot: DressSlotKey;
+  conflictingProducts: Product[];
+}
+
+const SLOT_LABELS: Record<DressSlotKey, string> = {
+  top: "Top / Shirt",
+  bottom: "Bottoms",
+  dress: "Dress",
+  outerwear: "Jacket / Coat",
+  shoes: "Shoes",
+  bag: "Bag",
+  belt: "Belt",
+};
+
+const SHORT_SLOT_LABELS: Record<DressSlotKey, string> = {
+  top: "Top",
+  bottom: "Bottom",
+  dress: "Dress",
+  outerwear: "Jacket",
+  shoes: "Shoes",
+  bag: "Bag",
+  belt: "Belt",
+};
 
 const CUSTOM_OUTFITS_KEY = "gwo_saved_custom_outfits_v3";
 
@@ -138,6 +165,7 @@ export function VellGwoStudio() {
     setActiveImportedProduct,
     customAvatar,
     setAvatarModalOpen,
+    updateProfilePatch,
     socialDna,
     setSocialModalOpen,
     openAvatar360,
@@ -249,7 +277,7 @@ export function VellGwoStudio() {
     [bodyDims.bustInches, bodyDims.hipsInches, bodyDims.waistInches]
   );
 
-  // Active 3D Dress-Up Slots (initialized to Outfit #01: Espresso Corset + Champagne Trousers + Noir Slingbacks + Merlot Bag)
+  // Active 3D Dress-Up Slots (each piece occupies ONLY its own dedicated anatomical slot!)
   const [lookIdx, setLookIdx] = useState<number>(0);
   const [dressedSlots, setDressedSlots] = useState<DressedOutfitSlots>(() => ({
     topId: "prod-ae-espresso-corset",
@@ -260,10 +288,9 @@ export function VellGwoStudio() {
     bagId: "prod-ae-burgundy-crescent-bag",
     beltId: null,
   }));
-  const lastTopIdRef = useRef<string>("prod-ae-espresso-corset");
-  const lastBottomIdRef = useRef<string>("prod-ae-champagne-trousers");
-  const [closetFitSize] = useState<string>("");
-  const activeClosetSize = closetFitSize || recSize;
+  const [perPieceSizes, setPerPieceSizes] = useState<Record<string, string>>({});
+  const [pendingSlotSwap, setPendingSlotSwap] =
+    useState<PendingSlotSwapState | null>(null);
 
   const [stageMode, setStageMode] = useState<"3d" | "lookbook">("3d");
   const [closetVisualMode, setClosetVisualMode] = useState<
@@ -392,72 +419,146 @@ export function VellGwoStudio() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allWearableById, applyPresetLook]);
 
-  // Equip or toggle ONLY the selected garment slot on the 3D Character (NEVER swaps other slots or removes jackets over dresses!)
-  const equipProductPiece = useCallback(
-    (prod: Product, forceEquip = false) => {
+  const unequipSlot = useCallback(
+    (slot: DressSlotKey) => {
+      setDressedSlots((prev) => {
+        const next = { ...prev };
+        if (slot === "dress") next.dressId = null;
+        else if (slot === "top") next.topId = null;
+        else if (slot === "bottom") next.bottomId = null;
+        else if (slot === "outerwear") next.outerwearId = null;
+        else if (slot === "shoes") next.shoesId = null;
+        else if (slot === "bag") next.bagId = null;
+        else if (slot === "belt") next.beltId = null;
+        return next;
+      });
+      triggerScanBeam();
+    },
+    [triggerScanBeam]
+  );
+
+  const clearAllWornSlots = useCallback(() => {
+    setDressedSlots({
+      topId: null,
+      bottomId: null,
+      dressId: null,
+      outerwearId: null,
+      shoesId: null,
+      bagId: null,
+      beltId: null,
+    });
+    setSelectedPieceId(null);
+    triggerScanBeam();
+    showToast("Cleared all avatar slots — pick any individual piece to dress!");
+  }, [showToast, triggerScanBeam]);
+
+  const commitSlotEquip = useCallback(
+    (prod: Product) => {
       const slot = classifyProductSlot(prod);
       setDressedSlots((prev) => {
-        if (prev.topId) lastTopIdRef.current = prev.topId;
-        if (prev.bottomId) lastBottomIdRef.current = prev.bottomId;
-
         const next = { ...prev };
         if (slot === "dress") {
-          next.dressId =
-            !forceEquip && prev.dressId === prod.id ? null : prod.id;
-          if (next.dressId) {
-            next.topId = null;
-            next.bottomId = null;
-            // Keep `next.outerwearId`, `shoesId`, `bagId`, `beltId` 100% intact so jackets layer cleanly over dresses!
-          } else {
-            // Toggled dress off: restore previous separates so avatar stays dressed
-            next.topId = lastTopIdRef.current;
-            next.bottomId = lastBottomIdRef.current;
-          }
+          next.dressId = prod.id;
+          next.topId = null;
+          next.bottomId = null;
         } else if (slot === "top") {
-          next.topId = !forceEquip && prev.topId === prod.id ? null : prod.id;
-          if (next.topId) {
-            lastTopIdRef.current = next.topId;
-            if (prev.dressId) {
-              next.dressId = null;
-              if (!next.bottomId) {
-                next.bottomId = lastBottomIdRef.current;
-              }
-            }
-          }
+          next.topId = prod.id;
+          next.dressId = null;
         } else if (slot === "bottom") {
-          next.bottomId =
-            !forceEquip && prev.bottomId === prod.id ? null : prod.id;
-          if (next.bottomId) {
-            lastBottomIdRef.current = next.bottomId;
-            if (prev.dressId) {
-              next.dressId = null;
-              if (!next.topId) {
-                next.topId = lastTopIdRef.current;
-              }
-            }
-          }
+          next.bottomId = prod.id;
+          next.dressId = null;
         } else if (slot === "outerwear") {
-          next.outerwearId =
-            !forceEquip && prev.outerwearId === prod.id ? null : prod.id;
+          next.outerwearId = prod.id;
         } else if (slot === "shoes") {
-          next.shoesId =
-            !forceEquip && prev.shoesId === prod.id ? null : prod.id;
+          next.shoesId = prod.id;
         } else if (slot === "bag") {
-          next.bagId = !forceEquip && prev.bagId === prod.id ? null : prod.id;
+          next.bagId = prod.id;
         } else if (slot === "belt") {
-          next.beltId =
-            !forceEquip && prev.beltId === prod.id ? null : prod.id;
+          next.beltId = prod.id;
         }
         return next;
       });
       setSelectedPieceId(prod.id);
       setStageMode("3d");
       triggerScanBeam();
-      if (typeof window !== "undefined" && window.innerWidth < 1024 && window.scrollY > 240) {
-        showToast(`Dressed "${prod.title}" — tap View Avatar ↑ to spin 360°!`);
+      if (
+        typeof window !== "undefined" &&
+        window.innerWidth < 1024 &&
+        window.scrollY > 240
+      ) {
+        showToast(`Dressed "${prod.title}" — tap Avatar ↑ to spin 360°!`);
       }
     },
     [showToast, triggerScanBeam]
+  );
+
+  // Equip or toggle ONLY the selected garment slot on the 3D Character:
+  // - Never adds unselected shirts, skirts, shoes, or bags
+  // - Pops up confirmation if another item is already worn in that slot!
+  const equipProductPiece = useCallback(
+    (prod: Product, forceEquip = false) => {
+      if (forceEquip) {
+        commitSlotEquip(prod);
+        return;
+      }
+
+      const slot = classifyProductSlot(prod);
+      const currentSlotId =
+        slot === "dress"
+          ? dressedSlots.dressId
+          : slot === "top"
+          ? dressedSlots.topId
+          : slot === "bottom"
+          ? dressedSlots.bottomId
+          : slot === "outerwear"
+          ? dressedSlots.outerwearId
+          : slot === "shoes"
+          ? dressedSlots.shoesId
+          : slot === "bag"
+          ? dressedSlots.bagId
+          : dressedSlots.beltId;
+
+      // Tapping an already-worn piece removes ONLY that slot!
+      if (currentSlotId === prod.id) {
+        unequipSlot(slot);
+        showToast(
+          `Removed ${formatCompactProductTitle(prod, 22)} from ${SLOT_LABELS[slot]}`
+        );
+        return;
+      }
+
+      // Check if an item is ALREADY worn in this slot (or Dress vs Top/Bottom conflict)
+      const conflictingIds: string[] = [];
+      if (slot === "dress") {
+        if (dressedSlots.dressId) conflictingIds.push(dressedSlots.dressId);
+        if (dressedSlots.topId) conflictingIds.push(dressedSlots.topId);
+        if (dressedSlots.bottomId) conflictingIds.push(dressedSlots.bottomId);
+      } else if (slot === "top") {
+        if (dressedSlots.topId) conflictingIds.push(dressedSlots.topId);
+        if (dressedSlots.dressId) conflictingIds.push(dressedSlots.dressId);
+      } else if (slot === "bottom") {
+        if (dressedSlots.bottomId) conflictingIds.push(dressedSlots.bottomId);
+        if (dressedSlots.dressId) conflictingIds.push(dressedSlots.dressId);
+      } else if (currentSlotId) {
+        conflictingIds.push(currentSlotId);
+      }
+
+      const conflictingProducts = conflictingIds
+        .map((cid) => allWearableById.get(cid))
+        .filter((x): x is Product => Boolean(x));
+
+      if (conflictingProducts.length > 0) {
+        setPendingSlotSwap({
+          incomingProduct: prod,
+          targetSlot: slot,
+          conflictingProducts,
+        });
+        return;
+      }
+
+      commitSlotEquip(prod);
+    },
+    [allWearableById, commitSlotEquip, dressedSlots, showToast, unequipSlot]
   );
 
   // If user imports a store link via "+ Add Outfit", force-equip it right onto her 3D Avatar!
@@ -502,7 +603,7 @@ export function VellGwoStudio() {
           : dressedSlots.beltId;
 
       if ((slot === "outerwear" || slot === "bag") && currentId === null && dir === 1) {
-        equipProductPiece(pool[0]);
+        equipProductPiece(pool[0], true);
         showToast(`Styled ${pool[0].title}`);
         return;
       }
@@ -511,7 +612,7 @@ export function VellGwoStudio() {
       const nextIdx =
         idx === -1 ? 0 : (idx + dir + pool.length) % pool.length;
       const nextProd = pool[nextIdx];
-      equipProductPiece(nextProd);
+      equipProductPiece(nextProd, true);
       showToast(`Swapped ${slot} → ${nextProd.title}`);
     },
     [dressedSlots, equipProductPiece, poolsBySlot, showToast]
@@ -633,7 +734,7 @@ export function VellGwoStudio() {
     showToast(`Styled Full Outfit: ${lk.name}`);
   }, [applyPresetLook, bodyDims.heightInches, lookIdx, showToast]);
 
-  // Resolve active Worn3DPieceSpec[] for the 3D Avatar + Checkout Dock
+  // Resolve active Worn3DPieceSpec[] for the 3D Avatar + Checkout Dock (each piece calibrated to exact real-life body-scan size!)
   const activeWornSpecs: Worn3DPieceSpec[] = useMemo(() => {
     const activeIds = [
       dressedSlots.dressId,
@@ -649,14 +750,24 @@ export function VellGwoStudio() {
       .map((id): Worn3DPieceSpec | null => {
         const product = allWearableById.get(id);
         if (!product) return null;
+        const pieceFit = analyzeExactAvatarFit(
+          {
+            heightInches: bodyDims.heightInches,
+            bustInches: bodyDims.bustInches,
+            waistInches: bodyDims.waistInches,
+            hipsInches: bodyDims.hipsInches,
+            shoeSize: bodyDims.shoeSize,
+          },
+          product
+        );
         return {
           product,
-          selectedSize: activeClosetSize,
+          selectedSize: perPieceSizes[product.id] || pieceFit.recommendedSize,
           isOwnedInCloset: ownedProductIds.has(product.id),
         };
       })
       .filter((x): x is Worn3DPieceSpec => x !== null);
-  }, [activeClosetSize, allWearableById, dressedSlots, ownedProductIds]);
+  }, [allWearableById, bodyDims, dressedSlots, ownedProductIds, perPieceSizes]);
 
   const unownedStorePieces = useMemo(
     () => activeWornSpecs.filter((w) => !w.isOwnedInCloset && w.product.price > 0),
@@ -1096,7 +1207,8 @@ export function VellGwoStudio() {
                 mode="avatar"
                 dimensions={bodyDims}
                 wornPieces={activeWornSpecs}
-                selectedSize={activeClosetSize}
+                strictSlotIsolation={true}
+                focusProductId={selectedPieceId}
                 faceOvalDataUrl={customAvatar?.faceOvalDataUrl}
                 customAvatarTurntableMp4Url={customAvatar?.turntableMp4Url}
                 customAvatarTurntablePosterUrl={customAvatar?.turntablePosterUrl}
@@ -1122,7 +1234,7 @@ export function VellGwoStudio() {
                     mode="avatar"
                     dimensions={bodyDims}
                     wornPieces={activeWornSpecs}
-                    selectedSize={activeClosetSize}
+                    strictSlotIsolation={true}
                     faceOvalDataUrl={customAvatar?.faceOvalDataUrl}
                     initialYawDeg={0}
                     seamlessStage={true}
@@ -1134,7 +1246,7 @@ export function VellGwoStudio() {
                     mode="avatar"
                     dimensions={bodyDims}
                     wornPieces={activeWornSpecs}
-                    selectedSize={activeClosetSize}
+                    strictSlotIsolation={true}
                     faceOvalDataUrl={customAvatar?.faceOvalDataUrl}
                     initialYawDeg={180}
                     seamlessStage={true}
@@ -1170,6 +1282,150 @@ export function VellGwoStudio() {
               >
                 <Store className="w-3.5 h-3.5 text-[#B83B6A]" /> Full Store Pull
               </button>
+            </div>
+
+            {/* Universal Body-Scan & Multi-Body-Type Calibration Bar (Positions & Fits Clothes to Exact Real-Life Inches!) */}
+            <div className="p-2.5 rounded-2xl bg-white/95 border border-[#ECD7E1] space-y-1.5">
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="min-w-0">
+                  <p className="text-[10.5px] font-extrabold text-[#22131A] truncate">
+                    Body Scan Fit: {formatHeightFeetInches(bodyDims.heightInches)} •{" "}
+                    {bodyDims.bustInches}&quot;B • {bodyDims.waistInches}&quot;W •{" "}
+                    {bodyDims.hipsInches}&quot;H
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setClosetShowRings((r) => !r)}
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer transition ${
+                      closetShowRings
+                        ? "bg-[#244B3B] text-white border-[#244B3B]"
+                        : "bg-[#F8EAF0] text-[#745C67] border-[#ECD7E1]"
+                    }`}
+                    title="Toggle Bust / Waist / Hip scan rings on avatar"
+                  >
+                    Rings
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAvatarModalOpen(true)}
+                    className="px-2.5 py-0.5 rounded-full bg-[#22131A] hover:bg-[#381F2B] text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition"
+                  >
+                    <ScanLine className="w-2.5 h-2.5 text-[#F6B8D0]" /> Scan
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                {BODY_SCAN_PRESETS.map((preset) => {
+                  const isMatch =
+                    Math.abs(bodyDims.heightInches - preset.dims.heightInches) < 0.6 &&
+                    Math.abs(bodyDims.waistInches - preset.dims.waistInches) < 0.6 &&
+                    Math.abs(bodyDims.hipsInches - preset.dims.hipsInches) < 0.8;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        void updateProfilePatch({
+                          heightInches: preset.dims.heightInches,
+                          bustInches: preset.dims.bustInches,
+                          underbustInches: preset.dims.underbustInches,
+                          waistInches: preset.dims.waistInches,
+                          hipsInches: preset.dims.hipsInches,
+                          shoulderInches: preset.dims.shoulderInches,
+                          inseamInches: preset.dims.inseamInches,
+                          shoeSize: preset.dims.shoeSize,
+                        });
+                        triggerScanBeam();
+                        showToast(`Calibrated clothing anchors for ${preset.label}`);
+                      }}
+                      className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold whitespace-nowrap border cursor-pointer transition ${
+                        isMatch
+                          ? "bg-[#962953] text-white border-[#962953]"
+                          : "bg-[#FDF7FA] text-[#6E5360] border-[#ECD7E1] hover:border-[#B83B6A]"
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Independent Avatar Clothing Slots Bar (1 Piece Per Slot + 1-Tap Remove or Clear All!) */}
+            <div className="p-2.5 rounded-2xl bg-[#FDF7FA] border border-[#ECD7E1] space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#745C67]">
+                  Avatar Slots ({activeWornSpecs.length} Active)
+                </span>
+                {activeWornSpecs.length > 0 && (
+                  <button
+                    type="button"
+                    id="gwo-clear-all-slots-btn"
+                    onClick={clearAllWornSlots}
+                    className="text-[10px] font-bold text-[#962953] hover:underline cursor-pointer"
+                  >
+                    Clear All
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                {(
+                  [
+                    ["top", dressedSlots.topId],
+                    ["bottom", dressedSlots.bottomId],
+                    ["dress", dressedSlots.dressId],
+                    ["outerwear", dressedSlots.outerwearId],
+                    ["shoes", dressedSlots.shoesId],
+                    ["bag", dressedSlots.bagId],
+                    ["belt", dressedSlots.beltId],
+                  ] as Array<[DressSlotKey, string | null]>
+                ).map(([slotKey, itemId]) => {
+                  const prod = itemId ? allWearableById.get(itemId) : undefined;
+                  if (prod) {
+                    return (
+                      <span
+                        key={slotKey}
+                        className="shrink-0 pl-2 pr-1 py-0.5 rounded-full bg-[#22131A] text-white text-[10px] font-bold inline-flex items-center gap-1"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveWardrobeTab("mix");
+                            setActiveSlotFilter(slotKey);
+                          }}
+                          className="cursor-pointer truncate max-w-[108px]"
+                          title={`${SLOT_LABELS[slotKey]}: ${prod.title}`}
+                        >
+                          {SHORT_SLOT_LABELS[slotKey]}: {formatCompactProductTitle(prod, 13)}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${SLOT_LABELS[slotKey]}`}
+                          onClick={() => unequipSlot(slotKey)}
+                          className="p-0.5 rounded-full hover:bg-white/20 text-white/85 hover:text-white cursor-pointer"
+                        >
+                          <X className="w-2.5 h-2.5" />
+                        </button>
+                      </span>
+                    );
+                  }
+                  return (
+                    <button
+                      key={slotKey}
+                      type="button"
+                      onClick={() => {
+                        setActiveWardrobeTab("mix");
+                        setActiveSlotFilter(slotKey);
+                      }}
+                      className="shrink-0 px-2 py-0.5 rounded-full bg-white border border-dashed border-[#D8BCC9] text-[#745C67] hover:border-[#B83B6A] hover:text-[#962953] text-[10px] font-semibold cursor-pointer transition"
+                    >
+                      + {SHORT_SLOT_LABELS[slotKey]}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Wardrobe Source Tabs */}
@@ -1579,36 +1835,52 @@ export function VellGwoStudio() {
               </span>
             </div>
 
-            {/* Compact Worn Chips */}
+            {/* Compact Worn Chips (with Size & 1-Tap Remove) */}
             <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-              {activeWornSpecs.map((w) => (
-                <button
-                  key={w.product.id}
-                  type="button"
-                  onClick={() =>
-                    openAvatar360({
-                      title: `${w.product.brand} — ${w.product.title}`,
-                      primaryProduct: w.product,
-                      companionProducts: activeWornSpecs
-                        .map((x) => x.product)
-                        .filter((p) => p.id !== w.product.id),
-                    })
-                  }
-                  className={`shrink-0 px-2.5 py-1 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 cursor-pointer ${
-                    w.isOwnedInCloset
-                      ? "bg-[#FCECF3] border-[#F0C5D7] text-[#852148]"
-                      : "bg-[#22131A] border-[#22131A] text-white"
-                  }`}
-                >
-                  <Shirt className="w-2.5 h-2.5" />
-                  <span className="max-w-[116px] truncate">
-                    {formatCompactProductTitle(w.product, 20)}
+              {activeWornSpecs.map((w) => {
+                const wSlot = classifyProductSlot(w.product);
+                return (
+                  <span
+                    key={w.product.id}
+                    className={`shrink-0 pl-2.5 pr-1.5 py-1 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 ${
+                      w.isOwnedInCloset
+                        ? "bg-[#FCECF3] border-[#F0C5D7] text-[#852148]"
+                        : "bg-[#22131A] border-[#22131A] text-white"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openAvatar360({
+                          title: `${w.product.brand} — ${w.product.title}`,
+                          primaryProduct: w.product,
+                          companionProducts: activeWornSpecs
+                            .map((x) => x.product)
+                            .filter((p) => p.id !== w.product.id),
+                        })
+                      }
+                      className="inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Shirt className="w-2.5 h-2.5" />
+                      <span className="max-w-[104px] truncate">
+                        {formatCompactProductTitle(w.product, 18)}
+                      </span>
+                      <span className="opacity-80">({w.selectedSize})</span>
+                      <span>
+                        {w.isOwnedInCloset ? "✓" : `$${w.product.price}`}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${w.product.title}`}
+                      onClick={() => unequipSlot(wSlot)}
+                      className="p-0.5 rounded-full hover:bg-black/10 cursor-pointer"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
                   </span>
-                  <span>
-                    {w.isOwnedInCloset ? "✓" : `$${w.product.price}`}
-                  </span>
-                </button>
-              ))}
+                );
+              })}
             </div>
 
             {/* Smart Buy Buttons: Buy Missing Store Pieces OR Full Set */}
@@ -1656,6 +1928,138 @@ export function VellGwoStudio() {
           </div>
         </aside>
       </div>
+
+      {/* Slot-Conflict Confirmation Popup ("Remove what is currently being worn in this slot?") */}
+      {pendingSlotSwap && (
+        <div
+          data-testid="gwo-slot-conflict-modal"
+          className="fixed inset-0 z-[155] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPendingSlotSwap(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl border border-[#ECD7E1] space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="space-y-1">
+                <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#FCECF3] text-[#962953] text-[10px] font-extrabold uppercase tracking-wider">
+                  {SLOT_LABELS[pendingSlotSwap.targetSlot]} Slot Occupied
+                </span>
+                <h3 className="text-sm font-extrabold text-[#141518]">
+                  Replace Currently Worn Piece?
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Close slot swap prompt"
+                onClick={() => setPendingSlotSwap(null)}
+                className="p-1 rounded-full hover:bg-[#F4F5F7] text-[#686D76] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-[#4A4E57] leading-relaxed">
+              Remove{" "}
+              <strong className="text-[#141518]">
+                {pendingSlotSwap.conflictingProducts
+                  .map((cp) => formatCompactProductTitle(cp, 26))
+                  .join(" & ")}
+              </strong>{" "}
+              from your{" "}
+              <strong className="text-[#962953]">
+                {SLOT_LABELS[pendingSlotSwap.targetSlot]}
+              </strong>{" "}
+              slot to wear{" "}
+              <strong className="text-[#141518]">
+                {formatCompactProductTitle(pendingSlotSwap.incomingProduct, 28)}
+              </strong>
+              ?
+            </p>
+
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+              <div className="rounded-2xl bg-[#FAF7F9] border border-black/[0.06] p-2 text-center space-y-1">
+                <p className="text-[9px] font-extrabold uppercase text-[#745C67]">
+                  Wearing Now
+                </p>
+                <div className="h-16 rounded-xl bg-white overflow-hidden">
+                  <GarmentArtwork
+                    product={pendingSlotSwap.conflictingProducts[0]}
+                    className="w-full h-full"
+                  />
+                </div>
+                <p className="text-[10px] font-bold text-[#141518] truncate">
+                  {formatCompactProductTitle(
+                    pendingSlotSwap.conflictingProducts[0],
+                    18
+                  )}
+                </p>
+                {pendingSlotSwap.conflictingProducts.length > 1 && (
+                  <p className="text-[9px] font-semibold text-[#745C67]">
+                    +{pendingSlotSwap.conflictingProducts.length - 1} more slot piece
+                  </p>
+                )}
+              </div>
+
+              <ChevronRight className="w-4 h-4 text-[#B83B6A] shrink-0" />
+
+              <div className="rounded-2xl bg-[#FDF2F7] border border-[#E6B8CC] p-2 text-center space-y-1">
+                <p className="text-[9px] font-extrabold uppercase text-[#962953]">
+                  New Piece
+                </p>
+                <div className="h-16 rounded-xl bg-white overflow-hidden">
+                  <GarmentArtwork
+                    product={pendingSlotSwap.incomingProduct}
+                    className="w-full h-full"
+                  />
+                </div>
+                <p className="text-[10px] font-bold text-[#141518] truncate">
+                  {formatCompactProductTitle(pendingSlotSwap.incomingProduct, 18)}
+                </p>
+                <p className="text-[9px] font-semibold text-[#244B3B]">
+                  Size{" "}
+                  {
+                    analyzeExactAvatarFit(
+                      {
+                        heightInches: bodyDims.heightInches,
+                        bustInches: bodyDims.bustInches,
+                        waistInches: bodyDims.waistInches,
+                        hipsInches: bodyDims.hipsInches,
+                        shoeSize: bodyDims.shoeSize,
+                      },
+                      pendingSlotSwap.incomingProduct
+                    ).recommendedSize
+                  }{" "}
+                  Calibrated
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                id="gwo-cancel-slot-swap-btn"
+                onClick={() => setPendingSlotSwap(null)}
+                className="py-2.5 px-3 rounded-full bg-[#F1F2F5] hover:bg-[#E4E6EB] text-[#141518] text-xs font-bold cursor-pointer transition"
+              >
+                Keep Current
+              </button>
+              <button
+                type="button"
+                id="gwo-confirm-slot-swap-btn"
+                onClick={() => {
+                  const incoming = pendingSlotSwap.incomingProduct;
+                  setPendingSlotSwap(null);
+                  commitSlotEquip(incoming);
+                }}
+                className="py-2.5 px-3 rounded-full bg-gradient-to-r from-[#B83B6A] to-[#91244E] hover:brightness-105 text-white text-xs font-bold cursor-pointer transition shadow-sm"
+              >
+                Remove &amp; Wear
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Upload Own Clothing Photo Modal */}
       {uploadModalOpen && (

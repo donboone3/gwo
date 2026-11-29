@@ -117,10 +117,12 @@ export interface TurntableAvatarOptions {
   customTurntablePosterUrl?: string;
   /** Optional product ID most recently clicked/focused by the customer in Closet or Modal */
   focusProductId?: string;
+  /** True in Closet (/closet): enforces 100% strict per-slot isolation (zero auto-added shirts, bottoms, shoes, or bags) */
+  strictSlotIsolation?: boolean;
 }
 
 export interface UpperTurntableOverlaySpec {
-  lookIdx: number;
+  lookIdx: number | "base";
   fastAtlasUrl: string;
   atlasUrl: string;
   atlasUrlB?: string;
@@ -128,7 +130,8 @@ export interface UpperTurntableOverlaySpec {
     | "separates_top"
     | "open_outer_over_dress"
     | "closed_outer_over_dress"
-    | "jacket_over_pants";
+    | "jacket_over_pants"
+    | "open_outer_no_shirt";
   /** Normalized virtual y (0..1 of 1600p) where upper garment ends */
   spliceYVirtual: number;
   featherVirtual: number;
@@ -1051,8 +1054,11 @@ export function resolveTurntableSpecForOutfit(
     };
   }
 
+  const strictIso = Boolean(avatarOptions?.strictSlotIsolation);
+
   // 1. Single-product inspection (PDP `/product/[id]`, `/product?id=...`, URL submit preview, or Store Rack 360°):
-  if (userSelectedProducts.length === 1) {
+  //    SKIPPED when `strictSlotIsolation` is active in Closet so putting on 1 jacket/top/pant NEVER puts a full outfit on!
+  if (!strictIso && userSelectedProducts.length === 1) {
     const single = userSelectedProducts[0];
     const mapped = SINGLE_SKU_TURNTABLE_MAP[single.id];
     if (mapped) {
@@ -1110,6 +1116,20 @@ export function resolveTurntableSpecForOutfit(
     if (allCoreMatch && !("dress" in cap.coreSlots) && bySlot.has("dress")) {
       allCoreMatch = false;
     }
+    if (allCoreMatch && strictIso) {
+      // In strict Closet slot isolation, open-outerwear separates capsules (1, 4, 7, 13) contain a baked inner shirt + shoes:
+      // only match the raw canonical capsule if the customer actually equipped a `top` AND `shoes`!
+      const hasOpenOuterWithoutDress =
+        "outerwear" in cap.coreSlots &&
+        !("dress" in cap.coreSlots) &&
+        (cap.lookIdx === 1 || cap.lookIdx === 4 || cap.lookIdx === 7 || cap.lookIdx === 13);
+      if (hasOpenOuterWithoutDress && !bySlot.has("top")) {
+        allCoreMatch = false;
+      }
+      if (!bySlot.has("shoes")) {
+        allCoreMatch = false;
+      }
+    }
     if (allCoreMatch) {
       const urls = turntableUrlsForIndex(cap.lookIdx);
       const accessoryShifts: ColorwayShiftSpec[] = [];
@@ -1121,7 +1141,8 @@ export function resolveTurntableSpecForOutfit(
       if (bagShift) accessoryShifts.push(bagShift);
 
       const exactNativeAccessories =
-        (!bySlot.get("shoes") || bySlot.get("shoes")?.id === cap.nativeShoes) &&
+        Boolean(bySlot.get("shoes")) &&
+        bySlot.get("shoes")?.id === cap.nativeShoes &&
         hasUserBag &&
         bySlot.get("bag")?.id === cap.nativeBag;
 
@@ -1141,15 +1162,178 @@ export function resolveTurntableSpecForOutfit(
   }
 
   // 2b. TRUE MULTI-SLOT CLOSET & CUSTOM OUTFIT COMPOSITOR:
-  //     NEVER swaps out unselected clothes!
-  //     - Dress + Outerwear: Base = Dress turntable, UpperOverlay = Jacket turntable layered OVER Dress!
-  //     - Separates (Top + Bottom [+ Outerwear]): Base = Bottom turntable, UpperOverlay = Top or Outerwear turntable!
+  //     NEVER swaps out unselected clothes or injects fake shirts/bottoms/shoes/bags!
   const dress = bySlot.get("dress");
   const outer = bySlot.get("outerwear");
   const top = bySlot.get("top");
   const bot = bySlot.get("bottom");
   const shoes = bySlot.get("shoes");
   const bag = hasUserBag ? bySlot.get("bag") : undefined;
+
+  // STRICT SLOT ISOLATION WHEN BOTTOM & DRESS ARE EMPTY (e.g. ONLY Jacket, ONLY Top, Jacket+Top, ONLY Shoes, or ONLY Bag/Belt!)
+  if (strictIso && !dress && !bot) {
+    const baseNeutralUrls = turntableUrlsForIndex("base");
+
+    if (outer || top) {
+      let upOverlay: UpperTurntableOverlaySpec;
+      if (outer) {
+        const outerSpec = resolveDonorSpecForOuterwear(outer);
+        const upLookIdx = outerSpec.lookIdx === 14 ? 1 : outerSpec.lookIdx;
+        const upUrls = turntableUrlsForIndex(upLookIdx);
+        const upShifts: ColorwayShiftSpec[] = [];
+        const uShift = buildSlotShiftForLook(outer, upLookIdx, "outerwear");
+        if (uShift) upShifts.push(uShift);
+        if (!outerSpec.isClosed && top) {
+          const tShift = buildSlotShiftForLook(top, upLookIdx, "top");
+          if (tShift) upShifts.push(tShift);
+        }
+        const blendMode: UpperTurntableOverlaySpec["blendMode"] =
+          !outerSpec.isClosed && !top
+            ? "open_outer_no_shirt"
+            : upLookIdx === 1 || upLookIdx === 5
+            ? "jacket_over_pants"
+            : "separates_top";
+        const spliceY =
+          upLookIdx === 1
+            ? 0.398
+            : upLookIdx === 5
+            ? 0.445
+            : outerSpec.spliceYVirtual;
+        upOverlay = {
+          lookIdx: upLookIdx,
+          fastAtlasUrl: upUrls.fastAtlasUrl,
+          atlasUrl: upUrls.atlasUrl,
+          atlasUrlB: upUrls.atlasUrlB,
+          blendMode,
+          spliceYVirtual: spliceY,
+          featherVirtual: 0.016,
+          colorwayShifts: upShifts.length > 0 ? upShifts : undefined,
+        };
+      } else {
+        const topLookIdx = resolveDonorLookForTop(top!);
+        const upUrls = turntableUrlsForIndex(topLookIdx);
+        const upShifts: ColorwayShiftSpec[] = [];
+        const uTopShift = buildSlotShiftForLook(top, topLookIdx, "top");
+        if (uTopShift) upShifts.push(uTopShift);
+        upOverlay = {
+          lookIdx: topLookIdx,
+          fastAtlasUrl: upUrls.fastAtlasUrl,
+          atlasUrl: upUrls.atlasUrl,
+          atlasUrlB: upUrls.atlasUrlB,
+          blendMode: "separates_top",
+          spliceYVirtual: 0.428,
+          featherVirtual: 0.015,
+          colorwayShifts: upShifts.length > 0 ? upShifts : undefined,
+        };
+      }
+
+      return {
+        cacheKey: `hf:iso:nobot:t${top?.id || "none"}:o${outer?.id || "none"}:s${shoes?.id || "none"}:bg${bag?.id || "none"}|sk:${skinToneTargetHex || "def"}`,
+        kind: "higgsfield_mp4",
+        lookIdx: "base",
+        ...baseNeutralUrls,
+        upperOverlay: upOverlay,
+        isCustomMix: true,
+        hasBagEquipped: hasUserBag,
+        skinToneTargetHex,
+        products: effectiveProducts,
+      };
+    }
+
+    if (shoes) {
+      const st = `${shoes.title} ${shoes.silhouette}`.toLowerCase();
+      const isBoot = /boot|knee/.test(st);
+      const shoeLookIdx = isBoot
+        ? 1
+        : /sneaker|platform/.test(st)
+        ? 8
+        : /gold|strappy/.test(st)
+        ? 2
+        : /silver|crystal/.test(st)
+        ? 12
+        : /burgundy/.test(st)
+        ? 15
+        : 5;
+      const shoeUrls = turntableUrlsForIndex(shoeLookIdx);
+      const shoeShifts: ColorwayShiftSpec[] = [];
+      const sShift = buildSlotShiftForLook(shoes, shoeLookIdx, "shoes");
+      if (sShift) shoeShifts.push(sShift);
+
+      return {
+        cacheKey: `hf:iso:shoesonly:${shoes.id}:bg${bag?.id || "none"}|sk:${skinToneTargetHex || "def"}`,
+        kind: "higgsfield_mp4",
+        lookIdx: shoeLookIdx,
+        ...shoeUrls,
+        colorwayShift: shoeShifts[0],
+        colorwayShifts: shoeShifts.length > 0 ? shoeShifts : undefined,
+        upperOverlay: {
+          lookIdx: "base",
+          fastAtlasUrl: baseNeutralUrls.fastAtlasUrl,
+          atlasUrl: baseNeutralUrls.atlasUrl,
+          atlasUrlB: baseNeutralUrls.atlasUrlB,
+          blendMode: "separates_top",
+          spliceYVirtual: isBoot ? 0.545 : 0.785,
+          featherVirtual: 0.018,
+        },
+        isCustomMix: true,
+        hasBagEquipped: hasUserBag,
+        skinToneTargetHex,
+        products: effectiveProducts,
+      };
+    }
+
+    // Bag or Belt ONLY on Neutral Base Avatar!
+    return {
+      cacheKey: `hf:iso:acc:${effectiveProducts.map((p) => p.id).join("+")}|sk:${skinToneTargetHex || "def"}`,
+      kind: "higgsfield_mp4",
+      lookIdx: "base",
+      ...baseNeutralUrls,
+      isCustomMix: true,
+      hasBagEquipped: hasUserBag,
+      skinToneTargetHex,
+      products: effectiveProducts,
+    };
+  }
+
+  // STRICT SLOT ISOLATION WHEN ONLY BOTTOM IS WORN (NO TOP, NO DRESS, NO JACKET!)
+  if (strictIso && !dress && bot && !top && !outer) {
+    const rawBotLook = resolveDonorLookForBottom(bot, shoes);
+    const botBaseLook =
+      rawBotLook === 9
+        ? 0
+        : rawBotLook === 1 && !(shoes && /boot|knee/i.test(shoes.title))
+        ? 5
+        : rawBotLook;
+    const botUrls = turntableUrlsForIndex(botBaseLook);
+    const baseNeutralUrls = turntableUrlsForIndex("base");
+    const botShifts: ColorwayShiftSpec[] = [];
+    const bShiftBot = buildSlotShiftForLook(bot, botBaseLook, "bottom");
+    if (bShiftBot) botShifts.push(bShiftBot);
+    const sShiftBot = buildSlotShiftForLook(shoes, botBaseLook, "shoes");
+    if (sShiftBot) botShifts.push(sShiftBot);
+
+    return {
+      cacheKey: `hf:iso:botonly:b${botBaseLook}:${bot.id}:s${shoes?.id || "none"}:bg${bag?.id || "none"}|sk:${skinToneTargetHex || "def"}`,
+      kind: "higgsfield_mp4",
+      lookIdx: botBaseLook,
+      ...botUrls,
+      colorwayShift: botShifts[0],
+      colorwayShifts: botShifts.length > 0 ? botShifts : undefined,
+      upperOverlay: {
+        lookIdx: "base",
+        fastAtlasUrl: baseNeutralUrls.fastAtlasUrl,
+        atlasUrl: baseNeutralUrls.atlasUrl,
+        atlasUrlB: baseNeutralUrls.atlasUrlB,
+        blendMode: "separates_top",
+        spliceYVirtual: 0.414,
+        featherVirtual: 0.015,
+      },
+      isCustomMix: true,
+      hasBagEquipped: hasUserBag,
+      skinToneTargetHex,
+      products: effectiveProducts,
+    };
+  }
 
   if (dress) {
     // Dress + Outerwear layered together: layer full-sleeve Jacket `upperOverlay` cleanly OVER the real Dress turntable!
@@ -1238,22 +1422,31 @@ export function resolveTurntableSpecForOutfit(
     const botLum = 0.299 * botRgb[0] + 0.587 * botRgb[1] + 0.114 * botRgb[2];
     const isLightOrMidiBot = botLum > 0.62 || rawBotLook === 10;
 
-    if (isShortBot) {
+    if (isShortBot && (!strictIso || outerSpec.isClosed || Boolean(top))) {
       baseLookIdx = outerSpec.isClosed ? 5 : 1;
-    } else if (outerSpec.spliceYVirtual > 0.65) {
+    } else if (outerSpec.spliceYVirtual > 0.65 && (!strictIso || Boolean(top))) {
       baseLookIdx = 4;
     } else if (outerSpec.lookIdx === 8) {
       baseLookIdx = 8;
     } else if (
       outerSpec.lookIdx === 1 ||
       outerSpec.lookIdx === 5 ||
-      outerSpec.lookIdx === 14
+      outerSpec.lookIdx === 14 ||
+      (strictIso && !top && !outerSpec.isClosed)
     ) {
-      // Cropped bouclé blazer, linen cardigan, or cream fur bolero paired with full-length pants / midi skirt:
-      // Layer real 72-frame full-sleeve Look 1 / Look 5 upper overlay cleanly over the exact pants / midi skirt base!
-      baseLookIdx =
-        rawBotLook === 1 || rawBotLook === 5 || rawBotLook === 9 ? 0 : rawBotLook;
-      const upLookIdx = outerSpec.lookIdx === 5 ? 5 : 1;
+      // Cropped bouclé blazer, linen cardigan, cream fur bolero, or open jacket with NO shirt underneath:
+      // Layer real 72-frame full-sleeve upper overlay cleanly over the exact pants / skirt base!
+      baseLookIdx = isShortBot
+        ? 5
+        : rawBotLook === 1 || rawBotLook === 5 || rawBotLook === 9
+        ? 0
+        : rawBotLook;
+      const upLookIdx =
+        outerSpec.lookIdx === 5
+          ? 5
+          : outerSpec.lookIdx === 14
+          ? 1
+          : outerSpec.lookIdx;
       const upUrls = turntableUrlsForIndex(upLookIdx);
       const upShifts: ColorwayShiftSpec[] = [];
       const uShift = buildSlotShiftForLook(outer, upLookIdx, "outerwear");
@@ -1263,8 +1456,16 @@ export function resolveTurntableSpecForOutfit(
         fastAtlasUrl: upUrls.fastAtlasUrl,
         atlasUrl: upUrls.atlasUrl,
         atlasUrlB: upUrls.atlasUrlB,
-        blendMode: "jacket_over_pants",
-        spliceYVirtual: upLookIdx === 5 ? 0.455 : 0.422,
+        blendMode:
+          strictIso && !top && !outerSpec.isClosed
+            ? "open_outer_no_shirt"
+            : "jacket_over_pants",
+        spliceYVirtual:
+          upLookIdx === 5
+            ? 0.455
+            : upLookIdx === 1
+            ? 0.422
+            : outerSpec.spliceYVirtual,
         featherVirtual: 0.016,
         colorwayShifts: upShifts.length > 0 ? upShifts : undefined,
       };
