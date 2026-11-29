@@ -1327,7 +1327,10 @@ export function Interactive3DAvatarStage({
              float isSkin5 = clamp((r - g - 0.068) / 0.034, 0.0, 1.0)
                * clamp((r - b - 0.135) / 0.038, 0.0, 1.0)
                * clamp((lum - 0.18) / 0.07, 0.0, 1.0);
-             float isMerlot5 = clamp((r - g - 0.125) / 0.04, 0.0, 1.0);
+             float isMerlot5 = max(
+               clamp((r - g - 0.125) / 0.04, 0.0, 1.0),
+               clamp((r - g - 0.030) / 0.024, 0.0, 1.0) * clamp((b - g + 0.012) / 0.020, 0.0, 1.0)
+             );
              return clamp((lum - 0.13) / 0.05, 0.0, 1.0)
                * clamp((0.44 - lum) / 0.07, 0.0, 1.0)
                * (1.0 - max(isSkin5, isMerlot5));
@@ -1397,6 +1400,12 @@ export function Interactive3DAvatarStage({
 
          vec3 applyPrimaryShifts(vec3 sRgb, vec2 loc, float srcAlpha) {
            if (uShiftCount <= 0) return sRgb;
+           vec3 origRgb = sRgb;
+           float mxC = max(origRgb.r, max(origRgb.g, origRgb.b));
+           float mnC = min(origRgb.r, min(origRgb.g, origRgb.b));
+           float chr = mxC - mnC;
+           float lum = 0.299 * origRgb.r + 0.587 * origRgb.g + 0.114 * origRgb.b;
+           float skinImm = evalHumanSkinImmunity(origRgb, lum, srcAlpha, loc);
            for (int i = 0; i < 4; i++) {
              if (i >= uShiftCount) break;
              vec4 bnd = uShiftBounds[i];
@@ -1406,14 +1415,10 @@ export function Interactive3DAvatarStage({
                * (bnd.w < 0.995 ? (1.0 - smoothstep(bnd.w - 0.022, bnd.w + 0.022, loc.x)) : 1.0);
              float boxW = fy * fx;
              if (boxW > 0.004) {
-               float mxC = max(sRgb.r, max(sRgb.g, sRgb.b));
-               float mnC = min(sRgb.r, min(sRgb.g, sRgb.b));
-               float chr = mxC - mnC;
-               float lum = 0.299 * sRgb.r + 0.587 * sRgb.g + 0.114 * sRgb.b;
                int mId = int(uShiftMeta[i].x + 0.5);
-               float w = evalMaskWeight(mId, sRgb, lum, chr)
+               float w = evalMaskWeight(mId, origRgb, lum, chr)
                  * boxW
-                 * (1.0 - evalHumanSkinImmunity(sRgb, lum, srcAlpha, loc));
+                 * (1.0 - skinImm);
                if (w > 0.008) {
                  float tLum = 0.299 * uShiftTarget[i].r + 0.587 * uShiftTarget[i].g + 0.114 * uShiftTarget[i].b;
                  bool darkToLight = tLum > uShiftMeta[i].y + 0.30;
@@ -1430,6 +1435,12 @@ export function Interactive3DAvatarStage({
 
          vec3 applyUpperShifts(vec3 sRgb, vec2 loc, float srcAlpha) {
            if (uUpperShiftCount <= 0) return sRgb;
+           vec3 origRgb = sRgb;
+           float mxC = max(origRgb.r, max(origRgb.g, origRgb.b));
+           float mnC = min(origRgb.r, min(origRgb.g, origRgb.b));
+           float chr = mxC - mnC;
+           float lum = 0.299 * origRgb.r + 0.587 * origRgb.g + 0.114 * origRgb.b;
+           float skinImm = evalHumanSkinImmunity(origRgb, lum, srcAlpha, loc);
            for (int i = 0; i < 2; i++) {
              if (i >= uUpperShiftCount) break;
              vec4 bnd = uUpperShiftBounds[i];
@@ -1439,14 +1450,10 @@ export function Interactive3DAvatarStage({
                * (bnd.w < 0.995 ? (1.0 - smoothstep(bnd.w - 0.022, bnd.w + 0.022, loc.x)) : 1.0);
              float boxW = fy * fx;
              if (boxW > 0.004) {
-               float mxC = max(sRgb.r, max(sRgb.g, sRgb.b));
-               float mnC = min(sRgb.r, min(sRgb.g, sRgb.b));
-               float chr = mxC - mnC;
-               float lum = 0.299 * sRgb.r + 0.587 * sRgb.g + 0.114 * sRgb.b;
                int mId = int(uUpperShiftMeta[i].x + 0.5);
-               float w = evalMaskWeight(mId, sRgb, lum, chr)
+               float w = evalMaskWeight(mId, origRgb, lum, chr)
                  * boxW
-                 * (1.0 - evalHumanSkinImmunity(sRgb, lum, srcAlpha, loc));
+                 * (1.0 - skinImm);
                if (w > 0.008) {
                  float tLum = 0.299 * uUpperShiftTarget[i].r + 0.587 * uUpperShiftTarget[i].g + 0.114 * uUpperShiftTarget[i].b;
                  bool darkToLight = tLum > uUpperShiftMeta[i].y + 0.30;
@@ -1528,6 +1535,7 @@ export function Interactive3DAvatarStage({
                bRgb = clamp((bRgb + (nRgb + s2Rgb + wRgb + eRgb) * amp) / (vec3(1.0) + 4.0 * amp), 0.0, 1.0);
              }
 
+             vec3 rawBaseRgb = bRgb;
              bRgb = applyPrimaryShifts(bRgb, sLoc, cBase.a);
              float bA = cBase.a;
 
@@ -1543,6 +1551,11 @@ export function Interactive3DAvatarStage({
                float modeId = uUpperSplice.z;
                float frontFac = uUpperSplice.w;
 
+               float rawBaseLum = 0.299 * rawBaseRgb.r + 0.587 * rawBaseRgb.g + 0.114 * rawBaseRgb.b;
+               float rawBaseSkin = clamp((rawBaseRgb.r - rawBaseRgb.g - 0.068) / 0.032, 0.0, 1.0)
+                 * clamp((rawBaseRgb.r - rawBaseRgb.b - 0.135) / 0.036, 0.0, 1.0)
+                 * clamp((rawBaseLum - 0.22) / 0.07, 0.0, 1.0);
+
                if (modeId > 3.5) {
                  // Mode 4: Full-Sleeve Blazer / Cardigan (Look 1 or Look 5) over Full-Length Trousers / Midi Skirt!
                  // Preserves 100% of long sleeves down to the cuffs (sLoc.y <= 0.49) while revealing high-waist trousers underneath!
@@ -1554,21 +1567,17 @@ export function Interactive3DAvatarStage({
                    * (1.0 - smoothstep(0.472, 0.494, sLoc.y))
                    * (1.0 - smoothstep(0.115, 0.145, abs(sLoc.x - 0.478)))
                    * cUp.a;
-                 // Suppress any stray outer bare-arm edge or dark corset-tie loop on Base (sLoc.y in [spY..0.495])!
-                 float lumBase = 0.299 * bRgb.r + 0.587 * bRgb.g + 0.114 * bRgb.b;
+                 // Suppress any stray outer bare-arm edge on Base (sLoc.y in [spY..0.482]) without punching holes in trousers!
                  float outerBaseSkin = smoothstep(0.145, 0.175, abs(sLoc.x - 0.48))
-                   * clamp((bRgb.r - bRgb.b - 0.13) / 0.05, 0.0, 1.0)
+                   * clamp((rawBaseRgb.r - rawBaseRgb.b - 0.13) / 0.05, 0.0, 1.0)
                    * (1.0 - smoothstep(0.462, 0.482, sLoc.y));
-                 float darkWaistTie = smoothstep(0.085, 0.125, abs(sLoc.x - 0.48))
-                   * (1.0 - smoothstep(0.20, 0.34, lumBase))
-                   * (1.0 - smoothstep(0.475, 0.498, sLoc.y));
-                 bA *= (1.0 - max(outerBaseSkin, darkWaistTie));
+                 bA *= (1.0 - outerBaseSkin);
                  float upW = max(topSolid, isSleeveFabric);
                  bRgb = mix(bRgb, uRgb, clamp(upW, 0.0, 1.0));
                  bA = mix(bA, cUp.a, topSolid) + (1.0 - topSolid) * max(0.0, isSleeveFabric - bA);
                  bA = clamp(bA, 0.0, 1.0);
                } else if (modeId < 1.5) {
-                 // Mode 1: Separates Top / Jacket above Bottom (clean horizontal waist splice)
+                 // Mode 1: Separates Top / Jacket above Bottom (clean horizontal waist splice — preserves 100% intact Base pleats & hands!)
                  float upZone = 1.0 - smoothstep(spY - spF, spY + spF, sLoc.y);
                  float outA = mix(bA, cUp.a, upZone);
                  bRgb = mix(bRgb, uRgb, clamp(upZone, 0.0, 1.0));
@@ -2655,11 +2664,15 @@ export function Interactive3DAvatarStage({
             0,
             1
           );
+          const upYawShiftX =
+            sh.xRange && studioMix < 0.5
+              ? -0.022 * Math.sin((exactDeg * Math.PI) / 180)
+              : 0;
           upBoundsArr[ui * 4 + 2] = sh.xRange
-            ? clamp((sh.xRange[0] - ATLAS_ROI_X0) / ATLAS_ROI_W, 0, 1)
+            ? clamp((sh.xRange[0] + upYawShiftX - ATLAS_ROI_X0) / ATLAS_ROI_W, 0, 1)
             : 0;
           upBoundsArr[ui * 4 + 3] = sh.xRange
-            ? clamp((sh.xRange[1] - ATLAS_ROI_X0) / ATLAS_ROI_W, 0, 1)
+            ? clamp((sh.xRange[1] + upYawShiftX - ATLAS_ROI_X0) / ATLAS_ROI_W, 0, 1)
             : 1;
         }
 

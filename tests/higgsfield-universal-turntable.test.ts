@@ -225,16 +225,15 @@ describe("Universal Dual-Sheet 1024p HD Higgsfield 360° Turntable Engine (Store
     expect(jacketOverDress.upperOverlay?.atlasUrlB).toBeTruthy();
     expect(jacketOverDress.upperOverlay?.blendMode).toBe("open_outer_over_dress");
 
-    // Shirt Swap: keeps Champagne Trousers on coherent donor (0) and shifts ONLY the top zone to Blush Rose!
+    // Shirt Swap: keeps Champagne Trousers on Base (0) and layers real Blush Ruched Top (10) via 72-frame separates_top upperOverlay!
     const shirtSwap = resolveTurntableSpecForOutfit(
       [blushTop, champagnePants],
       [blushTop, champagnePants]
     );
     expect(shirtSwap.lookIdx).toBe(0);
     expect(shirtSwap.isCustomMix).toBe(true);
-    expect(
-      shirtSwap.colorwayShifts?.some((s) => s.targetHex === "#D8ACB4")
-    ).toBe(true);
+    expect(shirtSwap.upperOverlay?.lookIdx).toBe(10);
+    expect(shirtSwap.upperOverlay?.blendMode).toBe("separates_top");
 
     // Live Visual Size-Fit Morphing: XS < S < M < L < XL in both width ease and hem length!
     const xsFit = computeVisualSizeFitMorph({
