@@ -1,0 +1,1376 @@
+{
+  "version": "gwo-true-3d-glb-v1",
+  "avatar": {
+    "glbUrl": "/models/glb/avatar_character.glb",
+    "baselineHeightMeters": 1.5748,
+    "boundsMin": [
+      -0.2218,
+      0.0,
+      -0.1457
+    ],
+    "boundsMax": [
+      0.2218,
+      1.5748,
+      0.1457
+    ],
+    "sizeMeters": [
+      0.4436,
+      1.5748,
+      0.2914
+    ],
+    "vertexCount": 21255,
+    "bytes": 1394116
+  },
+  "items": {
+    "prod-ae-ivory-tweed-blazer": {
+      "id": "prod-ae-ivory-tweed-blazer",
+      "category": "outerwear",
+      "silhouette": "cropped-jacket",
+      "hemLanding": "cropped",
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-ivory-tweed-blazer.glb",
+      "boundsMin": [
+        -0.2459,
+        -0.2925,
+        -0.124
+      ],
+      "boundsMax": [
+        0.2459,
+        0.2925,
+        0.124
+      ],
+      "sizeMeters": [
+        0.4918,
+        0.585,
+        0.248
+      ],
+      "vertexCount": 12563,
+      "bytes": 755328
+    },
+    "prod-ae-emerald-satin-midi": {
+      "id": "prod-ae-emerald-satin-midi",
+      "category": "dress",
+      "silhouette": "slip-dress",
+      "hemLanding": "midi",
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-emerald-satin-midi.glb",
+      "boundsMin": [
+        -0.2132,
+        -0.565,
+        -0.1649
+      ],
+      "boundsMax": [
+        0.2132,
+        0.565,
+        0.1649
+      ],
+      "sizeMeters": [
+        0.4265,
+        1.13,
+        0.3298
+      ],
+      "vertexCount": 12236,
+      "bytes": 718908
+    },
+    "prod-ae-noir-slingbacks": {
+      "id": "prod-ae-noir-slingbacks",
+      "category": "shoes",
+      "silhouette": "ballet-flats",
+      "hemLanding": null,
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-noir-slingbacks.glb",
+      "boundsMin": [
+        -0.1423,
+        0.0,
+        -0.1054
+      ],
+      "boundsMax": [
+        0.1423,
+        0.165,
+        0.1054
+      ],
+      "sizeMeters": [
+        0.2846,
+        0.165,
+        0.2108
+      ],
+      "vertexCount": 12017,
+      "bytes": 773744
+    },
+    "prod-ae-espresso-corset": {
+      "id": "prod-ae-espresso-corset",
+      "category": "top",
+      "silhouette": "crop-tank",
+      "hemLanding": "natural-waist",
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-espresso-corset.glb",
+      "boundsMin": [
+        -0.1551,
+        -0.215,
+        -0.1022
+      ],
+      "boundsMax": [
+        0.1551,
+        0.215,
+        0.1022
+      ],
+      "sizeMeters": [
+        0.3102,
+        0.43,
+        0.2045
+      ],
+      "vertexCount": 11616,
+      "bytes": 707828
+    },
+    "prod-ae-champagne-trousers": {
+      "id": "prod-ae-champagne-trousers",
+      "category": "bottom",
+      "silhouette": "wide-denim",
+      "hemLanding": "full-length",
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-champagne-trousers.glb",
+      "boundsMin": [
+        -0.2309,
+        -0.515,
+        -0.1419
+      ],
+      "boundsMax": [
+        0.2309,
+        0.515,
+        0.1419
+      ],
+      "sizeMeters": [
+        0.4617,
+        1.03,
+        0.2839
+      ],
+      "vertexCount": 11827,
+      "bytes": 694272
+    },
+    "prod-ae-noir-pleated-mini": {
+      "id": "prod-ae-noir-pleated-mini",
+      "category": "bottom",
+      "silhouette": "mini-skirt",
+      "hemLanding": "mini",
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-noir-pleated-mini.glb",
+      "boundsMin": [
+        -0.207,
+        -0.19,
+        -0.147
+      ],
+      "boundsMax": [
+        0.207,
+        0.19,
+        0.147
+      ],
+      "sizeMeters": [
+        0.4141,
+        0.38,
+        0.294
+      ],
+      "vertexCount": 12239,
+      "bytes": 692904
+    },
+    "prod-ae-gold-strappy-heels": {
+      "id": "prod-ae-gold-strappy-heels",
+      "category": "shoes",
+      "silhouette": "ballet-flats",
+      "hemLanding": null,
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-gold-strappy-heels.glb",
+      "boundsMin": [
+        -0.0814,
+        0.0,
+        -0.067
+      ],
+      "boundsMax": [
+        0.0814,
+        0.165,
+        0.067
+      ],
+      "sizeMeters": [
+        0.1628,
+        0.165,
+        0.134
+      ],
+      "vertexCount": 12635,
+      "bytes": 813904
+    },
+    "prod-ae-burgundy-crescent-bag": {
+      "id": "prod-ae-burgundy-crescent-bag",
+      "category": "accessory",
+      "silhouette": "shoulder-bag",
+      "hemLanding": null,
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-burgundy-crescent-bag.glb",
+      "boundsMin": [
+        -0.1105,
+        -0.18,
+        -0.0424
+      ],
+      "boundsMax": [
+        0.1105,
+        0.18,
+        0.0424
+      ],
+      "sizeMeters": [
+        0.2211,
+        0.36,
+        0.0848
+      ],
+      "vertexCount": 11916,
+      "bytes": 722732
+    },
+    "prod-ae-champagne-blazer-dress": {
+      "id": "prod-ae-champagne-blazer-dress",
+      "category": "dress",
+      "silhouette": "mini-dress",
+      "hemLanding": "mini",
+      "cutType": "body-hugging",
+      "glbUrl": "/models/glb/items/prod-ae-champagne-blazer-dress.glb",
+      "boundsMin": [
+        -0.2624,
+        -0.405,
+        -0.1448
+      ],
+      "boundsMax": [
+        0.2624,
+        0.405,
+        0.1448
+      ],
+      "sizeMeters": [
+        0.5249,
+        0.81,
+        0.2895
+      ],
+      "vertexCount": 11455,
+      "bytes": 683276
+    },
+    "prod-ae-camel-silk-wool-coat": {
+      "id": "prod-ae-camel-silk-wool-coat",
+      "category": "outerwear",
+      "silhouette": "cropped-jacket",
+      "hemLanding": "midi",
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-camel-silk-wool-coat.glb",
+      "boundsMin": [
+        -0.3277,
+        -0.545,
+        -0.2009
+      ],
+      "boundsMax": [
+        0.3277,
+        0.545,
+        0.2009
+      ],
+      "sizeMeters": [
+        0.6554,
+        1.09,
+        0.4019
+      ],
+      "vertexCount": 11854,
+      "bytes": 699420
+    },
+    "prod-ae-acetate-beaded-tank": {
+      "id": "prod-ae-acetate-beaded-tank",
+      "category": "top",
+      "silhouette": "crop-tank",
+      "hemLanding": "natural-waist",
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-acetate-beaded-tank.glb",
+      "boundsMin": [
+        -0.1297,
+        -0.215,
+        -0.0655
+      ],
+      "boundsMax": [
+        0.1297,
+        0.215,
+        0.0655
+      ],
+      "sizeMeters": [
+        0.2594,
+        0.43,
+        0.1311
+      ],
+      "vertexCount": 16641,
+      "bytes": 875432
+    },
+    "prod-ae-meotina-leather-boots": {
+      "id": "prod-ae-meotina-leather-boots",
+      "category": "shoes",
+      "silhouette": "ballet-flats",
+      "hemLanding": null,
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-meotina-leather-boots.glb",
+      "boundsMin": [
+        -0.1403,
+        0.0,
+        -0.1346
+      ],
+      "boundsMax": [
+        0.1403,
+        0.41,
+        0.1346
+      ],
+      "sizeMeters": [
+        0.2806,
+        0.41,
+        0.2693
+      ],
+      "vertexCount": 11360,
+      "bytes": 674804
+    },
+    "prod-ae-linen-cinch-cardigan": {
+      "id": "prod-ae-linen-cinch-cardigan",
+      "category": "outerwear",
+      "silhouette": "cardigan",
+      "hemLanding": "hip",
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-linen-cinch-cardigan.glb",
+      "boundsMin": [
+        -0.1938,
+        -0.2925,
+        -0.1148
+      ],
+      "boundsMax": [
+        0.1938,
+        0.2925,
+        0.1148
+      ],
+      "sizeMeters": [
+        0.3877,
+        0.585,
+        0.2296
+      ],
+      "vertexCount": 12935,
+      "bytes": 826356
+    },
+    "prod-ae-camel-turnlock-tote": {
+      "id": "prod-ae-camel-turnlock-tote",
+      "category": "accessory",
+      "silhouette": "shoulder-bag",
+      "hemLanding": null,
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-camel-turnlock-tote.glb",
+      "boundsMin": [
+        -0.1341,
+        -0.17,
+        -0.0665
+      ],
+      "boundsMax": [
+        0.1341,
+        0.17,
+        0.0665
+      ],
+      "sizeMeters": [
+        0.2682,
+        0.34,
+        0.1329
+      ],
+      "vertexCount": 11171,
+      "bytes": 672980
+    },
+    "prod-ae-vintage-wide-denim": {
+      "id": "prod-ae-vintage-wide-denim",
+      "category": "bottom",
+      "silhouette": "wide-denim",
+      "hemLanding": "full-length",
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-vintage-wide-denim.glb",
+      "boundsMin": [
+        -0.202,
+        -0.515,
+        -0.1611
+      ],
+      "boundsMax": [
+        0.202,
+        0.515,
+        0.1611
+      ],
+      "sizeMeters": [
+        0.4041,
+        1.03,
+        0.3223
+      ],
+      "vertexCount": 11748,
+      "bytes": 721048
+    },
+    "prod-ae-crimson-corset-mini": {
+      "id": "prod-ae-crimson-corset-mini",
+      "category": "dress",
+      "silhouette": "mini-dress",
+      "hemLanding": "mini",
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-crimson-corset-mini.glb",
+      "boundsMin": [
+        -0.2001,
+        -0.405,
+        -0.167
+      ],
+      "boundsMax": [
+        0.2001,
+        0.405,
+        0.167
+      ],
+      "sizeMeters": [
+        0.4001,
+        0.81,
+        0.334
+      ],
+      "vertexCount": 11961,
+      "bytes": 689420
+    },
+    "prod-ae-noir-tailored-blazer": {
+      "id": "prod-ae-noir-tailored-blazer",
+      "category": "outerwear",
+      "silhouette": "cropped-jacket",
+      "hemLanding": "hip",
+      "cutType": "oversized",
+      "glbUrl": "/models/glb/items/prod-ae-noir-tailored-blazer.glb",
+      "boundsMin": [
+        -0.2598,
+        -0.36,
+        -0.1428
+      ],
+      "boundsMax": [
+        0.2598,
+        0.36,
+        0.1428
+      ],
+      "sizeMeters": [
+        0.5196,
+        0.72,
+        0.2856
+      ],
+      "vertexCount": 11954,
+      "bytes": 683704
+    },
+    "prod-ae-noir-quilted-bag": {
+      "id": "prod-ae-noir-quilted-bag",
+      "category": "accessory",
+      "silhouette": "shoulder-bag",
+      "hemLanding": null,
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-noir-quilted-bag.glb",
+      "boundsMin": [
+        -0.2832,
+        -0.18,
+        -0.1874
+      ],
+      "boundsMax": [
+        0.2832,
+        0.18,
+        0.1874
+      ],
+      "sizeMeters": [
+        0.5665,
+        0.36,
+        0.3749
+      ],
+      "vertexCount": 13191,
+      "bytes": 782104
+    },
+    "prod-ae-ivory-mini-bag": {
+      "id": "prod-ae-ivory-mini-bag",
+      "category": "accessory",
+      "silhouette": "shoulder-bag",
+      "hemLanding": null,
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-ivory-mini-bag.glb",
+      "boundsMin": [
+        -0.0933,
+        -0.12,
+        -0.0503
+      ],
+      "boundsMax": [
+        0.0933,
+        0.12,
+        0.0503
+      ],
+      "sizeMeters": [
+        0.1865,
+        0.24,
+        0.1006
+      ],
+      "vertexCount": 11441,
+      "bytes": 673588
+    },
+    "prod-ae-sage-zip-jacket": {
+      "id": "prod-ae-sage-zip-jacket",
+      "category": "outerwear",
+      "silhouette": "cropped-jacket",
+      "hemLanding": "natural-waist",
+      "cutType": "body-hugging",
+      "glbUrl": "/models/glb/items/prod-ae-sage-zip-jacket.glb",
+      "boundsMin": [
+        -0.2131,
+        -0.2925,
+        -0.1054
+      ],
+      "boundsMax": [
+        0.2131,
+        0.2925,
+        0.1054
+      ],
+      "sizeMeters": [
+        0.4262,
+        0.585,
+        0.2108
+      ],
+      "vertexCount": 12041,
+      "bytes": 729924
+    },
+    "prod-ae-sage-flare-leggings": {
+      "id": "prod-ae-sage-flare-leggings",
+      "category": "bottom",
+      "silhouette": "leggings",
+      "hemLanding": "full-length",
+      "cutType": "body-hugging",
+      "glbUrl": "/models/glb/items/prod-ae-sage-flare-leggings.glb",
+      "boundsMin": [
+        -0.182,
+        -0.515,
+        -0.1328
+      ],
+      "boundsMax": [
+        0.182,
+        0.515,
+        0.1328
+      ],
+      "sizeMeters": [
+        0.3639,
+        1.03,
+        0.2656
+      ],
+      "vertexCount": 11164,
+      "bytes": 662568
+    },
+    "prod-ae-cloud-platform-sneakers": {
+      "id": "prod-ae-cloud-platform-sneakers",
+      "category": "shoes",
+      "silhouette": "sneakers",
+      "hemLanding": null,
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-cloud-platform-sneakers.glb",
+      "boundsMin": [
+        -0.1543,
+        0.0,
+        -0.1265
+      ],
+      "boundsMax": [
+        0.1543,
+        0.135,
+        0.1265
+      ],
+      "sizeMeters": [
+        0.3087,
+        0.135,
+        0.2529
+      ],
+      "vertexCount": 12145,
+      "bytes": 752336
+    },
+    "prod-ae-noir-halter-vest": {
+      "id": "prod-ae-noir-halter-vest",
+      "category": "top",
+      "silhouette": "crop-tank",
+      "hemLanding": "natural-waist",
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-noir-halter-vest.glb",
+      "boundsMin": [
+        -0.1225,
+        -0.215,
+        -0.1027
+      ],
+      "boundsMax": [
+        0.1225,
+        0.215,
+        0.1027
+      ],
+      "sizeMeters": [
+        0.245,
+        0.43,
+        0.2054
+      ],
+      "vertexCount": 11590,
+      "bytes": 685716
+    },
+    "prod-ae-gold-sculpted-belt": {
+      "id": "prod-ae-gold-sculpted-belt",
+      "category": "accessory",
+      "silhouette": "shoulder-bag",
+      "hemLanding": null,
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-gold-sculpted-belt.glb",
+      "boundsMin": [
+        -0.1333,
+        -0.0575,
+        -0.1433
+      ],
+      "boundsMax": [
+        0.1333,
+        0.0575,
+        0.1433
+      ],
+      "sizeMeters": [
+        0.2665,
+        0.115,
+        0.2866
+      ],
+      "vertexCount": 11440,
+      "bytes": 708392
+    },
+    "prod-ae-butter-silk-cami": {
+      "id": "prod-ae-butter-silk-cami",
+      "category": "top",
+      "silhouette": "crop-tank",
+      "hemLanding": "hip",
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-butter-silk-cami.glb",
+      "boundsMin": [
+        -0.1528,
+        -0.255,
+        -0.1129
+      ],
+      "boundsMax": [
+        0.1528,
+        0.255,
+        0.1129
+      ],
+      "sizeMeters": [
+        0.3055,
+        0.51,
+        0.2259
+      ],
+      "vertexCount": 11391,
+      "bytes": 681556
+    },
+    "prod-ae-blush-ruched-offshoulder": {
+      "id": "prod-ae-blush-ruched-offshoulder",
+      "category": "top",
+      "silhouette": "crop-tank",
+      "hemLanding": "natural-waist",
+      "cutType": "body-hugging",
+      "glbUrl": "/models/glb/items/prod-ae-blush-ruched-offshoulder.glb",
+      "boundsMin": [
+        -0.2447,
+        -0.22,
+        -0.1218
+      ],
+      "boundsMax": [
+        0.2447,
+        0.22,
+        0.1218
+      ],
+      "sizeMeters": [
+        0.4894,
+        0.44,
+        0.2435
+      ],
+      "vertexCount": 12226,
+      "bytes": 763528
+    },
+    "prod-ae-ivory-satin-bias-midi": {
+      "id": "prod-ae-ivory-satin-bias-midi",
+      "category": "bottom",
+      "silhouette": "slip-dress",
+      "hemLanding": "midi",
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-ivory-satin-bias-midi.glb",
+      "boundsMin": [
+        -0.2184,
+        -0.395,
+        -0.1546
+      ],
+      "boundsMax": [
+        0.2184,
+        0.395,
+        0.1546
+      ],
+      "sizeMeters": [
+        0.4368,
+        0.79,
+        0.3092
+      ],
+      "vertexCount": 12943,
+      "bytes": 721020
+    },
+    "prod-ae-charcoal-pinstripe-trousers": {
+      "id": "prod-ae-charcoal-pinstripe-trousers",
+      "category": "bottom",
+      "silhouette": "wide-denim",
+      "hemLanding": "full-length",
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-charcoal-pinstripe-trousers.glb",
+      "boundsMin": [
+        -0.2156,
+        -0.515,
+        -0.1458
+      ],
+      "boundsMax": [
+        0.2156,
+        0.515,
+        0.1458
+      ],
+      "sizeMeters": [
+        0.4311,
+        1.03,
+        0.2915
+      ],
+      "vertexCount": 11174,
+      "bytes": 734720
+    },
+    "prod-ae-espresso-tailored-shorts": {
+      "id": "prod-ae-espresso-tailored-shorts",
+      "category": "bottom",
+      "silhouette": "mini-skirt",
+      "hemLanding": "mini",
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-espresso-tailored-shorts.glb",
+      "boundsMin": [
+        -0.1643,
+        -0.18,
+        -0.1005
+      ],
+      "boundsMax": [
+        0.1643,
+        0.18,
+        0.1005
+      ],
+      "sizeMeters": [
+        0.3286,
+        0.36,
+        0.2011
+      ],
+      "vertexCount": 11130,
+      "bytes": 640740
+    },
+    "prod-ae-cobalt-draped-mini": {
+      "id": "prod-ae-cobalt-draped-mini",
+      "category": "dress",
+      "silhouette": "mini-dress",
+      "hemLanding": "mini",
+      "cutType": "body-hugging",
+      "glbUrl": "/models/glb/items/prod-ae-cobalt-draped-mini.glb",
+      "boundsMin": [
+        -0.1815,
+        -0.405,
+        -0.1449
+      ],
+      "boundsMax": [
+        0.1815,
+        0.405,
+        0.1449
+      ],
+      "sizeMeters": [
+        0.363,
+        0.81,
+        0.2898
+      ],
+      "vertexCount": 11206,
+      "bytes": 696260
+    },
+    "prod-ae-butter-lace-slip-midi": {
+      "id": "prod-ae-butter-lace-slip-midi",
+      "category": "dress",
+      "silhouette": "slip-dress",
+      "hemLanding": "midi",
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-butter-lace-slip-midi.glb",
+      "boundsMin": [
+        -0.2012,
+        -0.565,
+        -0.1606
+      ],
+      "boundsMax": [
+        0.2012,
+        0.565,
+        0.1606
+      ],
+      "sizeMeters": [
+        0.4023,
+        1.13,
+        0.3211
+      ],
+      "vertexCount": 11831,
+      "bytes": 684900
+    },
+    "prod-ae-burgundy-leather-trench": {
+      "id": "prod-ae-burgundy-leather-trench",
+      "category": "outerwear",
+      "silhouette": "cropped-jacket",
+      "hemLanding": "hip",
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-burgundy-leather-trench.glb",
+      "boundsMin": [
+        -0.439,
+        -0.545,
+        -0.2189
+      ],
+      "boundsMax": [
+        0.439,
+        0.545,
+        0.2189
+      ],
+      "sizeMeters": [
+        0.8781,
+        1.09,
+        0.4378
+      ],
+      "vertexCount": 11804,
+      "bytes": 697232
+    },
+    "prod-ae-cream-cropped-fur-jacket": {
+      "id": "prod-ae-cream-cropped-fur-jacket",
+      "category": "outerwear",
+      "silhouette": "cropped-jacket",
+      "hemLanding": "cropped",
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-cream-cropped-fur-jacket.glb",
+      "boundsMin": [
+        -0.2571,
+        -0.2925,
+        -0.1309
+      ],
+      "boundsMax": [
+        0.2571,
+        0.2925,
+        0.1309
+      ],
+      "sizeMeters": [
+        0.5141,
+        0.585,
+        0.2617
+      ],
+      "vertexCount": 11509,
+      "bytes": 701028
+    },
+    "prod-ae-burgundy-patent-heels": {
+      "id": "prod-ae-burgundy-patent-heels",
+      "category": "shoes",
+      "silhouette": "ballet-flats",
+      "hemLanding": null,
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-burgundy-patent-heels.glb",
+      "boundsMin": [
+        -0.1063,
+        0.0,
+        -0.0826
+      ],
+      "boundsMax": [
+        0.1063,
+        0.165,
+        0.0826
+      ],
+      "sizeMeters": [
+        0.2125,
+        0.165,
+        0.1652
+      ],
+      "vertexCount": 12047,
+      "bytes": 762276
+    },
+    "prod-ae-silver-metallic-shoulder-bag": {
+      "id": "prod-ae-silver-metallic-shoulder-bag",
+      "category": "accessory",
+      "silhouette": "shoulder-bag",
+      "hemLanding": null,
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-silver-metallic-shoulder-bag.glb",
+      "boundsMin": [
+        -0.1328,
+        -0.18,
+        -0.0445
+      ],
+      "boundsMax": [
+        0.1328,
+        0.18,
+        0.0445
+      ],
+      "sizeMeters": [
+        0.2656,
+        0.36,
+        0.089
+      ],
+      "vertexCount": 11810,
+      "bytes": 799896
+    },
+    "prod-ae-silver-crystal-heels": {
+      "id": "prod-ae-silver-crystal-heels",
+      "category": "shoes",
+      "silhouette": "ballet-flats",
+      "hemLanding": null,
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-silver-crystal-heels.glb",
+      "boundsMin": [
+        -0.1453,
+        0.0,
+        -0.1035
+      ],
+      "boundsMax": [
+        0.1453,
+        0.165,
+        0.1035
+      ],
+      "sizeMeters": [
+        0.2906,
+        0.165,
+        0.207
+      ],
+      "vertexCount": 12230,
+      "bytes": 813372
+    },
+    "prod-ae-ivory-pearl-corset": {
+      "id": "prod-ae-ivory-pearl-corset",
+      "category": "top",
+      "silhouette": "crop-tank",
+      "hemLanding": "natural-waist",
+      "cutType": "body-hugging",
+      "glbUrl": "/models/glb/items/prod-ae-ivory-pearl-corset.glb",
+      "boundsMin": [
+        -0.1499,
+        -0.215,
+        -0.0921
+      ],
+      "boundsMax": [
+        0.1499,
+        0.215,
+        0.0921
+      ],
+      "sizeMeters": [
+        0.2998,
+        0.43,
+        0.1842
+      ],
+      "vertexCount": 11490,
+      "bytes": 699948
+    },
+    "prod-ae-noir-satin-corset": {
+      "id": "prod-ae-noir-satin-corset",
+      "category": "top",
+      "silhouette": "crop-tank",
+      "hemLanding": "natural-waist",
+      "cutType": "body-hugging",
+      "glbUrl": "/models/glb/items/prod-ae-noir-satin-corset.glb",
+      "boundsMin": [
+        -0.1517,
+        -0.215,
+        -0.0951
+      ],
+      "boundsMax": [
+        0.1517,
+        0.215,
+        0.0951
+      ],
+      "sizeMeters": [
+        0.3034,
+        0.43,
+        0.1902
+      ],
+      "vertexCount": 11651,
+      "bytes": 670512
+    },
+    "prod-ae-emerald-silk-cami": {
+      "id": "prod-ae-emerald-silk-cami",
+      "category": "top",
+      "silhouette": "crop-tank",
+      "hemLanding": "hip",
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-emerald-silk-cami.glb",
+      "boundsMin": [
+        -0.1537,
+        -0.255,
+        -0.1198
+      ],
+      "boundsMax": [
+        0.1537,
+        0.255,
+        0.1198
+      ],
+      "sizeMeters": [
+        0.3074,
+        0.51,
+        0.2395
+      ],
+      "vertexCount": 11806,
+      "bytes": 700832
+    },
+    "prod-ae-camel-tailored-vest": {
+      "id": "prod-ae-camel-tailored-vest",
+      "category": "top",
+      "silhouette": "crop-tank",
+      "hemLanding": "natural-waist",
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-camel-tailored-vest.glb",
+      "boundsMin": [
+        -0.1187,
+        -0.215,
+        -0.0974
+      ],
+      "boundsMax": [
+        0.1187,
+        0.215,
+        0.0974
+      ],
+      "sizeMeters": [
+        0.2373,
+        0.43,
+        0.1948
+      ],
+      "vertexCount": 11590,
+      "bytes": 680124
+    },
+    "prod-ae-obsidian-wide-trousers": {
+      "id": "prod-ae-obsidian-wide-trousers",
+      "category": "bottom",
+      "silhouette": "cargo-pants",
+      "hemLanding": "full-length",
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-obsidian-wide-trousers.glb",
+      "boundsMin": [
+        -0.2373,
+        -0.515,
+        -0.1412
+      ],
+      "boundsMax": [
+        0.2373,
+        0.515,
+        0.1412
+      ],
+      "sizeMeters": [
+        0.4746,
+        1.03,
+        0.2824
+      ],
+      "vertexCount": 11425,
+      "bytes": 647592
+    },
+    "prod-ae-olive-pleated-trousers": {
+      "id": "prod-ae-olive-pleated-trousers",
+      "category": "bottom",
+      "silhouette": "cargo-pants",
+      "hemLanding": "full-length",
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-olive-pleated-trousers.glb",
+      "boundsMin": [
+        -0.2338,
+        -0.515,
+        -0.1402
+      ],
+      "boundsMax": [
+        0.2338,
+        0.515,
+        0.1402
+      ],
+      "sizeMeters": [
+        0.4675,
+        1.03,
+        0.2805
+      ],
+      "vertexCount": 11601,
+      "bytes": 669128
+    },
+    "prod-ae-chocolate-satin-midi": {
+      "id": "prod-ae-chocolate-satin-midi",
+      "category": "bottom",
+      "silhouette": "mini-skirt",
+      "hemLanding": "midi",
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-chocolate-satin-midi.glb",
+      "boundsMin": [
+        -0.2208,
+        -0.395,
+        -0.1795
+      ],
+      "boundsMax": [
+        0.2208,
+        0.395,
+        0.1795
+      ],
+      "sizeMeters": [
+        0.4416,
+        0.79,
+        0.359
+      ],
+      "vertexCount": 11536,
+      "bytes": 651972
+    },
+    "prod-ae-sapphire-satin-midi": {
+      "id": "prod-ae-sapphire-satin-midi",
+      "category": "dress",
+      "silhouette": "slip-dress",
+      "hemLanding": "midi",
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-sapphire-satin-midi.glb",
+      "boundsMin": [
+        -0.2124,
+        -0.565,
+        -0.1601
+      ],
+      "boundsMax": [
+        0.2124,
+        0.565,
+        0.1601
+      ],
+      "sizeMeters": [
+        0.4248,
+        1.13,
+        0.3202
+      ],
+      "vertexCount": 12201,
+      "bytes": 696164
+    },
+    "prod-ae-onyx-satin-midi": {
+      "id": "prod-ae-onyx-satin-midi",
+      "category": "dress",
+      "silhouette": "slip-dress",
+      "hemLanding": "midi",
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-onyx-satin-midi.glb",
+      "boundsMin": [
+        -0.2139,
+        -0.565,
+        -0.1703
+      ],
+      "boundsMax": [
+        0.2139,
+        0.565,
+        0.1703
+      ],
+      "sizeMeters": [
+        0.4279,
+        1.13,
+        0.3405
+      ],
+      "vertexCount": 12008,
+      "bytes": 679988
+    },
+    "prod-ae-burgundy-pleated-mini": {
+      "id": "prod-ae-burgundy-pleated-mini",
+      "category": "bottom",
+      "silhouette": "mini-skirt",
+      "hemLanding": "mini",
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-burgundy-pleated-mini.glb",
+      "boundsMin": [
+        -0.1933,
+        -0.18,
+        -0.1473
+      ],
+      "boundsMax": [
+        0.1933,
+        0.18,
+        0.1473
+      ],
+      "sizeMeters": [
+        0.3866,
+        0.36,
+        0.2947
+      ],
+      "vertexCount": 12285,
+      "bytes": 690000
+    },
+    "prod-ae-rosewood-corset-mini": {
+      "id": "prod-ae-rosewood-corset-mini",
+      "category": "dress",
+      "silhouette": "mini-dress",
+      "hemLanding": "mini",
+      "cutType": "body-hugging",
+      "glbUrl": "/models/glb/items/prod-ae-rosewood-corset-mini.glb",
+      "boundsMin": [
+        -0.2005,
+        -0.405,
+        -0.1647
+      ],
+      "boundsMax": [
+        0.2005,
+        0.405,
+        0.1647
+      ],
+      "sizeMeters": [
+        0.4011,
+        0.81,
+        0.3294
+      ],
+      "vertexCount": 11805,
+      "bytes": 680288
+    },
+    "prod-ae-noir-tuxedo-blazer-dress": {
+      "id": "prod-ae-noir-tuxedo-blazer-dress",
+      "category": "dress",
+      "silhouette": "mini-dress",
+      "hemLanding": "mini",
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-noir-tuxedo-blazer-dress.glb",
+      "boundsMin": [
+        -0.2587,
+        -0.405,
+        -0.1422
+      ],
+      "boundsMax": [
+        0.2587,
+        0.405,
+        0.1422
+      ],
+      "sizeMeters": [
+        0.5175,
+        0.81,
+        0.2845
+      ],
+      "vertexCount": 11269,
+      "bytes": 649936
+    },
+    "prod-ae-emerald-tweed-blazer": {
+      "id": "prod-ae-emerald-tweed-blazer",
+      "category": "outerwear",
+      "silhouette": "cropped-jacket",
+      "hemLanding": "natural-waist",
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-emerald-tweed-blazer.glb",
+      "boundsMin": [
+        -0.2456,
+        -0.2925,
+        -0.13
+      ],
+      "boundsMax": [
+        0.2456,
+        0.2925,
+        0.13
+      ],
+      "sizeMeters": [
+        0.4912,
+        0.585,
+        0.26
+      ],
+      "vertexCount": 11336,
+      "bytes": 678764
+    },
+    "prod-ae-espresso-tailored-blazer": {
+      "id": "prod-ae-espresso-tailored-blazer",
+      "category": "outerwear",
+      "silhouette": "cropped-jacket",
+      "hemLanding": "hip",
+      "cutType": "oversized",
+      "glbUrl": "/models/glb/items/prod-ae-espresso-tailored-blazer.glb",
+      "boundsMin": [
+        -0.2584,
+        -0.36,
+        -0.1419
+      ],
+      "boundsMax": [
+        0.2584,
+        0.36,
+        0.1419
+      ],
+      "sizeMeters": [
+        0.5169,
+        0.72,
+        0.2838
+      ],
+      "vertexCount": 11377,
+      "bytes": 650100
+    },
+    "prod-ae-espresso-suede-crescent-bag": {
+      "id": "prod-ae-espresso-suede-crescent-bag",
+      "category": "accessory",
+      "silhouette": "shoulder-bag",
+      "hemLanding": null,
+      "cutType": "regular",
+      "glbUrl": "/models/glb/items/prod-ae-espresso-suede-crescent-bag.glb",
+      "boundsMin": [
+        -0.1119,
+        -0.18,
+        -0.0448
+      ],
+      "boundsMax": [
+        0.1119,
+        0.18,
+        0.0448
+      ],
+      "sizeMeters": [
+        0.2238,
+        0.36,
+        0.0895
+      ],
+      "vertexCount": 12015,
+      "bytes": 708292
+    },
+    "prod-ae-charcoal-wool-coat": {
+      "id": "prod-ae-charcoal-wool-coat",
+      "category": "outerwear",
+      "silhouette": "cropped-jacket",
+      "hemLanding": "midi",
+      "cutType": "oversized",
+      "glbUrl": "/models/glb/items/prod-ae-charcoal-wool-coat.glb",
+      "boundsMin": [
+        -0.3301,
+        -0.545,
+        -0.1974
+      ],
+      "boundsMax": [
+        0.3301,
+        0.545,
+        0.1974
+      ],
+      "sizeMeters": [
+        0.6602,
+        1.09,
+        0.3948
+      ],
+      "vertexCount": 11976,
+      "bytes": 688472
+    },
+    "prod-ae-ivory-patent-slingbacks": {
+      "id": "prod-ae-ivory-patent-slingbacks",
+      "category": "shoes",
+      "silhouette": "ballet-flats",
+      "hemLanding": null,
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-ivory-patent-slingbacks.glb",
+      "boundsMin": [
+        -0.1407,
+        0.0,
+        -0.101
+      ],
+      "boundsMax": [
+        0.1407,
+        0.165,
+        0.101
+      ],
+      "sizeMeters": [
+        0.2815,
+        0.165,
+        0.202
+      ],
+      "vertexCount": 12259,
+      "bytes": 732536
+    },
+    "prod-ae-silver-sculpted-belt": {
+      "id": "prod-ae-silver-sculpted-belt",
+      "category": "accessory",
+      "silhouette": "shoulder-bag",
+      "hemLanding": null,
+      "cutType": "fitted",
+      "glbUrl": "/models/glb/items/prod-ae-silver-sculpted-belt.glb",
+      "boundsMin": [
+        -0.1294,
+        -0.0575,
+        -0.1438
+      ],
+      "boundsMax": [
+        0.1294,
+        0.0575,
+        0.1438
+      ],
+      "sizeMeters": [
+        0.2588,
+        0.115,
+        0.2876
+      ],
+      "vertexCount": 11982,
+      "bytes": 706588
+    }
+  }
+}
